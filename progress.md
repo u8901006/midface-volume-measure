@@ -21,13 +21,30 @@
 - `supabase/build-config.js` - 自動生成 config.js
 - `src/js/config.js` - 前端 Supabase 配置（自動生成）
 
-### Vercel Deployment (In Progress 🚧)
+### Vercel Deployment (Completed ✅)
 
-#### 部署步驟
-1. Push 程式碼到 GitHub
-2. 連接 Vercel 專案
-3. 設定環境變數
-4. 部署完成
+#### 部署資訊
+- **Platform:** Vercel
+- **Repository:** https://github.com/u8901006/midface-volume-measure
+- **Live URL:** https://midface-volume-measure.vercel.app
+
+#### 環境變數設定
+- `SUPABASE_URL` - Supabase API URL
+- `SUPABASE_ANON_KEY` - Supabase anonymous key
+
+#### 部署配置
+- `vercel.json` - Vercel 部署設定
+- Build Command: `npm run build` (生成 config.js)
+- Output Directory: `src`
+
+#### Git Commit
+```
+b917e32 - feat: add Supabase configuration and Vercel deployment setup
+```
+
+#### Project Documentation
+- `docs/PROJECT_STORY.md` - Complete project story with inspiration, learnings, technical details, and challenges
+- `docs/DEPLOYMENT.md` - Step-by-step deployment guide
 
 ---
 

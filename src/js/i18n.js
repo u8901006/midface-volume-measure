@@ -138,7 +138,8 @@ const I18n = {
       trendStable: 'Stable',
       closeReport: 'Close',
       printReport: 'Print',
-      downloadPDF: 'Download PDF'
+      downloadPDF: 'Download PDF',
+      disclaimer: 'Medical Disclaimer: This application is for reference only and does not constitute medical advice, diagnosis, or treatment. Measurement results are estimates and should not be used for medical decisions. Consult a qualified healthcare professional for any health concerns. By using this application, you agree to assume all risks.'
     },
     'zh-TW': {
       title: 'GLP-1 臉部追蹤',
@@ -276,7 +277,8 @@ const I18n = {
       trendStable: '穩定',
       closeReport: '關閉',
       printReport: '列印',
-      downloadPDF: '下載 PDF'
+      downloadPDF: '下載 PDF',
+      disclaimer: '醫療免責聲明：本應用程式僅供參考用途，不構成醫療建議、診斷或治療。測量結果為估算值，不應作為醫療決策依據。如有任何健康疑慮，請諮詢合格醫療專業人員。使用本應用程式即表示您同意自行承擔所有風險。'
     },
     ja: {
       title: 'GLP-1 顔追跡',
@@ -414,7 +416,8 @@ const I18n = {
       trendStable: '安定',
       closeReport: '閉じる',
       printReport: '印刷',
-      downloadPDF: 'PDFダウンロード'
+      downloadPDF: 'PDFダウンロード',
+      disclaimer: '医療免責事項：このアプリケーションは参照用であり、医学的なアドバイス、診断、治療を構成するものではありません。測定結果は推定値であり、医学的な判断に使用すべきではありません。健康に関する懸念がある場合は、資格のある医療専門家にご相談ください。このアプリケーションを使用することにより、すべてのリスクを負担することに同意したものとみなされます。'
     }
   },
 
