@@ -3,9 +3,11 @@
   "version": "1.0.0",
   "description": "Track midfacial volume changes for GLP-1 agonist users",
   "scripts": {
-    "start": "npx serve src -p 3000",
-    "dev": "npx serve src -p 3000",
-    "build": "echo 'Static site - no build required'"
+    "start": "npm run build:config && npx serve src -p 3000",
+    "dev": "npm run build:config && npx serve src -p 3000",
+    "build:config": "node supabase/build-config.js",
+    "build": "npm run build:config",
+    "deploy": "npm run build"
   },
   "keywords": [
     "glp-1",

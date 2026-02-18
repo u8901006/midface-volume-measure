@@ -1,5 +1,36 @@
 # FaceDetect Progress
 
+## 2026-02-18: Supabase & Vercel Deployment
+
+### Supabase Setup (Completed ✅)
+
+#### 專案資訊
+- **Project ID:** mvhgotvslhdvcxfksxjm
+- **API URL:** https://mvhgotvslhdvcxfksxjm.supabase.co
+- **Region:** Southeast Asia (Singapore)
+
+#### 已建立的資源
+- `measurements` 資料表 - 儲存臉部測量資料
+- `weight_records` 資料表 - 儲存體重追蹤
+- `measurements` Storage bucket - 儲存用戶照片
+- Row Level Security (RLS) 已啟用
+
+#### 設定檔案
+- `.env` - 環境變數（已加入 .gitignore）
+- `supabase/setup.sql` - 資料庫初始化腳本
+- `supabase/build-config.js` - 自動生成 config.js
+- `src/js/config.js` - 前端 Supabase 配置（自動生成）
+
+### Vercel Deployment (In Progress 🚧)
+
+#### 部署步驟
+1. Push 程式碼到 GitHub
+2. 連接 Vercel 專案
+3. 設定環境變數
+4. 部署完成
+
+---
+
 ## 2026-02-18: Midface Volume Loss Detection Implementation
 
 ### Completed Tasks

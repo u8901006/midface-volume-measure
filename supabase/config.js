@@ -1,0 +1,3 @@
+// Auto-generated - do not edit directly
+window.SUPABASE_URL = 'https://mvhgotvslhdvcxfksxjm.supabase.co';
+window.SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im12aGdvdHZzbGhkdmN4ZmtzeGptIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzEzNTU5MTQsImV4cCI6MjA4NjkzMTkxNH0.CKMzH5RlVnBy7U_8inrfh9EsI1sIU6C6o32NAWDSc8k';
