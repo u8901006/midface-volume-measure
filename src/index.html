@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GLP-1 Face Track</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/face_mesh.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3/drawing_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body class="bg-gray-900 text-white min-h-screen">
+  <div id="app" class="max-w-lg mx-auto pb-20">
+    
+    <!-- Header -->
+    <header class="bg-gray-800 p-3 sticky top-0 z-50">
+      <div class="flex items-center justify-between">
+        <h1 class="text-lg font-bold text-emerald-400" data-i18n="title">GLP-1 Face Track</h1>
+        <div class="flex items-center gap-1">
+          <button id="voiceToggle" class="p-2 rounded hover:bg-gray-700 transition-colors" title="Voice Guidance">
+            <span id="voiceIcon">🔇</span>
+          </button>
+          <button id="settingsBtn" class="p-2 rounded hover:bg-gray-700 transition-colors">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+            </svg>
+          </button>
+          <select id="langSwitcher" class="bg-gray-700 text-white text-xs px-2 py-1 rounded border border-gray-600">
+            <option value="en">EN</option>
+            <option value="zh-TW">中文</option>
+            <option value="ja">日本語</option>
+          </select>
+        </div>
+      </div>
+      <!-- Navigation -->
+      <div class="flex gap-2 mt-2">
+        <button id="navCapture" class="nav-btn flex-1 py-1.5 rounded bg-emerald-600 text-sm" data-i18n="capture">Capture</button>
+        <button id="navDashboard" class="nav-btn flex-1 py-1.5 rounded bg-gray-700 text-sm" data-i18n="dashboard">Dashboard</button>
+        <button id="navAnalytics" class="nav-btn flex-1 py-1.5 rounded bg-gray-700 text-sm" data-i18n="analytics">Analytics</button>
+      </div>
+    </header>
+
+    <!-- Capture Screen -->
+    <section id="captureScreen" class="p-4">
+      <div class="relative bg-black rounded-lg overflow-hidden aspect-[3/4]">
+        <video id="videoFeed" class="w-full h-full object-cover" autoplay playsinline></video>
+        <canvas id="overlayCanvas" class="absolute inset-0 w-full h-full"></canvas>
+        
+        <div id="faceGuide" class="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <div class="w-64 h-80 border-2 border-dashed border-emerald-400/50 rounded-full"></div>
+        </div>
+        
+        <div id="statusIndicator" class="absolute top-4 left-4 flex items-center gap-2">
+          <span id="statusDot" class="w-3 h-3 rounded-full bg-red-500"></span>
+          <span id="statusText" class="text-sm" data-i18n="detectingFace">Detecting face...</span>
+        </div>
+        
+        <div id="poseReadyBadge" class="absolute top-4 right-4 hidden">
+          <span class="bg-emerald-500 text-white text-xs px-2 py-1 rounded-full font-semibold" data-i18n="ready">READY</span>
+        </div>
+      </div>
+      
+      <div id="poseIndicator" class="mt-3 bg-gray-800 rounded-lg p-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs text-gray-400" data-i18n="headPosition">Head Position</span>
+          <span id="poseHint" class="text-xs text-gray-500" data-i18n="alignFace">Align face...</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div class="text-center">
+            <div class="flex items-center justify-center gap-1">
+              <span id="yawIcon" class="pose-icon text-gray-500">↔</span>
+              <span id="yawValue" class="text-sm font-mono">--</span>
+            </div>
+            <span class="text-xs text-gray-500" data-i18n="yaw">Yaw</span>
+          </div>
+          <div class="text-center">
+            <div class="flex items-center justify-center gap-1">
+              <span id="pitchIcon" class="pose-icon text-gray-500">↕</span>
+              <span id="pitchValue" class="text-sm font-mono">--</span>
+            </div>
+            <span class="text-xs text-gray-500" data-i18n="pitch">Pitch</span>
+          </div>
+          <div class="text-center">
+            <div class="flex items-center justify-center gap-1">
+              <span id="rollIcon" class="pose-icon text-gray-500">⟳</span>
+              <span id="rollValue" class="text-sm font-mono">--</span>
+            </div>
+            <span class="text-xs text-gray-500" data-i18n="roll">Roll</span>
+          </div>
+        </div>
+      </div>
+      
+      <div class="mt-4 flex flex-col gap-3">
+        <button id="captureBtn" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+          <span data-i18n="captureMeasurement">Capture Measurement</span>
+        </button>
+        <p class="text-center text-gray-400 text-sm" data-i18n="positionGuide">Position face in guide, neutral expression</p>
+      </div>
+      
+      <div id="lastCapture" class="mt-4 hidden">
+        <h3 class="text-sm text-gray-400 mb-2" data-i18n="lastCapture">Last Capture</h3>
+        <div class="bg-gray-800 p-3 rounded-lg flex items-center gap-3">
+          <img id="lastCaptureImg" class="w-16 h-16 rounded object-cover" alt="">
+          <div class="flex-1">
+            <p id="lastCaptureTime" class="text-sm"></p>
+            <p id="lastCaptureChange" class="text-emerald-400 font-semibold"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dashboard Screen -->
+    <section id="dashboardScreen" class="p-4 hidden">
+      <div class="flex items-center justify-between mb-3">
+        <span id="authStatus" class="text-xs text-gray-400">Guest Mode</span>
+        <span id="syncStatus" class="text-xs text-gray-400"></span>
+      </div>
+
+      <div id="noBaseline" class="text-center py-12">
+        <div class="text-6xl mb-4">📸</div>
+        <h2 class="text-xl font-semibold mb-2" data-i18n="noBaseline">No Baseline Set</h2>
+        <p class="text-gray-400 mb-4" data-i18n="noBaselineDesc">Capture your first photo to establish a baseline measurement.</p>
+        <button id="goCaptureBtn" class="px-6 py-2 bg-emerald-600 rounded-lg" data-i18n="startTracking">Start Tracking</button>
+      </div>
+      
+      <div id="dashboardContent" class="hidden">
+        <div class="flex justify-end mb-3 gap-2">
+          <button id="copyDataBtn" class="flex items-center gap-2 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 rounded text-sm transition-colors">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+            </svg>
+            <span data-i18n="copyData">Copy Data</span>
+          </button>
+        </div>
+
+        <div class="mb-2">
+          <span class="text-xs text-gray-500 uppercase tracking-wide">Changes</span>
+        </div>
+        <div class="grid grid-cols-2 gap-3 mb-4">
+          <div class="bg-gray-800 p-4 rounded-lg">
+            <p class="text-gray-400 text-xs mb-1" data-i18n="overallChange">Overall Change</p>
+            <p id="overallChange" class="text-2xl font-bold text-emerald-400">--</p>
+          </div>
+          <div class="bg-gray-800 p-4 rounded-lg">
+            <p class="text-gray-400 text-xs mb-1" data-i18n="weeksTracked">Weeks Tracked</p>
+            <p id="weeksTracked" class="text-2xl font-bold">--</p>
+          </div>
+          <div class="bg-gray-800 p-4 rounded-lg">
+            <p class="text-gray-400 text-xs mb-1" data-i18n="cheekVolume">Cheek Volume</p>
+            <p id="cheekChange" class="text-lg font-semibold text-emerald-400">--</p>
+          </div>
+          <div class="bg-gray-800 p-4 rounded-lg">
+            <p class="text-gray-400 text-xs mb-1" data-i18n="templeArea">Temple Area</p>
+            <p id="templeChange" class="text-lg font-semibold text-amber-400">--</p>
+          </div>
+        </div>
+
+        <div class="mb-2">
+          <span class="text-xs text-gray-500 uppercase tracking-wide" data-i18n="absoluteValues">Absolute Values</span>
+        </div>
+        <div class="grid grid-cols-2 gap-3 mb-4">
+          <div class="bg-gray-800 p-3 rounded-lg">
+            <p class="text-gray-400 text-xs mb-1" data-i18n="cheekIndex">Cheek Index</p>
+            <p id="cheekAbsolute" class="text-lg font-mono">--</p>
+          </div>
+          <div class="bg-gray-800 p-3 rounded-lg">
+            <p class="text-gray-400 text-xs mb-1" data-i18n="templeIndex">Temple Index</p>
+            <p id="templeAbsolute" class="text-lg font-mono">--</p>
+          </div>
+          <div class="bg-gray-800 p-3 rounded-lg">
+            <p class="text-gray-400 text-xs mb-1" data-i18n="nasolabialIndex">Nasolabial Index</p>
+            <p id="nasolabialAbsolute" class="text-lg font-mono">--</p>
+          </div>
+          <div class="bg-gray-800 p-3 rounded-lg">
+            <p class="text-gray-400 text-xs mb-1" data-i18n="overallIndex">Overall Index</p>
+            <p id="overallAbsolute" class="text-lg font-mono">--</p>
+          </div>
+        </div>
+        
+        <div class="bg-gray-800 p-4 rounded-lg mb-4">
+          <h3 class="text-sm text-gray-400 mb-3" data-i18n="midfaceTrend">Midface Volume Trend</h3>
+          <canvas id="trendChart"></canvas>
+        </div>
+        
+        <div class="bg-gray-800 rounded-lg overflow-hidden">
+          <h3 class="text-sm text-gray-400 p-3 border-b border-gray-700" data-i18n="history">Measurement History</h3>
+          <div id="historyList" class="divide-y divide-gray-700 max-h-64 overflow-y-auto"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Analytics Screen -->
+    <section id="analyticsScreen" class="p-4 hidden">
+      <div id="analyticsNoBaseline" class="text-center py-12">
+        <div class="text-6xl mb-4">📊</div>
+        <h2 class="text-xl font-semibold mb-2" data-i18n="noBaseline">No Baseline Set</h2>
+        <p class="text-gray-400 mb-4">Capture your first photo to see analytics.</p>
+        <button id="goCaptureFromAnalyticsBtn" class="px-6 py-2 bg-emerald-600 rounded-lg" data-i18n="startTracking">Start Tracking</button>
+      </div>
+
+      <div id="analyticsContent" class="hidden">
+        <!-- Health Score -->
+        <div class="bg-gray-800 p-4 rounded-lg mb-4">
+          <h3 class="text-sm text-gray-400 mb-3" data-i18n="healthScore">Health Score</h3>
+          <div class="flex items-center gap-4">
+            <div id="healthScoreCircle" class="w-20 h-20 rounded-full flex items-center justify-center text-2xl font-bold">
+              --
+            </div>
+            <div>
+              <p id="healthStatusLabel" class="text-lg font-semibold">--</p>
+              <p id="healthScoreDesc" class="text-xs text-gray-400">--</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Alerts -->
+        <div id="alertsSection" class="bg-gray-800 p-4 rounded-lg mb-4 hidden">
+          <h3 class="text-sm text-gray-400 mb-3" data-i18n="alerts">Alerts</h3>
+          <div id="alertsList" class="space-y-2"></div>
+        </div>
+
+        <!-- Weight Tracking -->
+        <div class="bg-gray-800 p-4 rounded-lg mb-4">
+          <h3 class="text-sm text-gray-400 mb-3" data-i18n="weightTracking">Weight Tracking</h3>
+          <div class="flex gap-2 mb-3">
+            <input type="number" id="weightInput" step="0.1" class="flex-1 px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-emerald-500 focus:outline-none text-sm" data-i18n-placeholder="enterWeight">
+            <span class="flex items-center text-gray-400 text-sm" data-i18n="weightKg">kg</span>
+            <button id="addWeightBtn" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 rounded text-sm" data-i18n="addWeight">Add</button>
+          </div>
+          <div class="grid grid-cols-2 gap-3 mb-3">
+            <div class="bg-gray-700 p-3 rounded">
+              <p class="text-xs text-gray-400" data-i18n="currentWeight">Current Weight</p>
+              <p id="currentWeightDisplay" class="text-xl font-bold">-- <span class="text-sm font-normal">kg</span></p>
+            </div>
+            <div class="bg-gray-700 p-3 rounded">
+              <p class="text-xs text-gray-400">Weight Change</p>
+              <p id="weightChangeDisplay" class="text-xl font-bold">-- <span class="text-sm font-normal">kg</span></p>
+            </div>
+          </div>
+          <div style="height: 150px; width: 100%;">
+            <canvas id="weightChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Prediction -->
+        <div class="bg-gray-800 p-4 rounded-lg mb-4">
+          <h3 class="text-sm text-gray-400 mb-3" data-i18n="prediction">Volume Prediction</h3>
+          <p class="text-xs text-gray-500 mb-3" data-i18n="predictionFormula">Based on: 7% volume loss per 10kg weight loss</p>
+          <div class="flex gap-2 mb-3">
+            <div class="flex-1">
+              <label class="text-xs text-gray-400" data-i18n="targetWeight">Target Weight</label>
+              <input type="number" id="targetWeightInput" step="0.1" class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-emerald-500 focus:outline-none text-sm mt-1">
+            </div>
+            <div class="flex items-end">
+              <button id="predictBtn" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded text-sm" data-i18n="predictVolume">Predict</button>
+            </div>
+          </div>
+          <div id="predictionResult" class="hidden">
+            <div class="grid grid-cols-2 gap-3">
+              <div class="bg-gray-700 p-3 rounded">
+                <p class="text-xs text-gray-400" data-i18n="predictedChange">Predicted Change</p>
+                <p id="predictedVolumeChange" class="text-xl font-bold text-amber-400">--</p>
+              </div>
+              <div class="bg-gray-700 p-3 rounded">
+                <p class="text-xs text-gray-400">Status</p>
+                <p id="predictionStatus" class="text-sm font-medium">--</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Regional Correlation -->
+        <div class="bg-gray-800 p-4 rounded-lg mb-4">
+          <h3 class="text-sm text-gray-400 mb-3" data-i18n="regionalCorrelation">Regional Correlation</h3>
+          <div class="grid grid-cols-3 gap-3">
+            <div class="bg-gray-700 p-3 rounded text-center">
+              <p class="text-xs text-gray-400 mb-1" data-i18n="cheekTempleCorrelation">Cheek-Temple</p>
+              <p id="corrCheekTemple" class="text-lg font-bold">--</p>
+            </div>
+            <div class="bg-gray-700 p-3 rounded text-center">
+              <p class="text-xs text-gray-400 mb-1" data-i18n="cheekNasolabialCorrelation">Cheek-NL</p>
+              <p id="corrCheekNasolabial" class="text-lg font-bold">--</p>
+            </div>
+            <div class="bg-gray-700 p-3 rounded text-center">
+              <p class="text-xs text-gray-400 mb-1" data-i18n="templeNasolabialCorrelation">Temple-NL</p>
+              <p id="corrTempleNasolabial" class="text-lg font-bold">--</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Export PDF -->
+        <div class="bg-gray-800 p-4 rounded-lg">
+          <h3 class="text-sm text-gray-400 mb-3" data-i18n="exportPDF">Export PDF Report</h3>
+          <p class="text-xs text-gray-500 mb-3" data-i18n="exportPDFDesc">Generate a printable report with your data</p>
+          <button id="exportPDFBtn" class="w-full py-2 bg-purple-600 hover:bg-purple-700 rounded font-semibold transition-colors flex items-center justify-center gap-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+            </svg>
+            <span data-i18n="exportPDF">Export PDF Report</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Comparison Modal -->
+    <div id="comparisonModal" class="fixed inset-0 bg-black/90 z-50 hidden flex items-center justify-center p-4">
+      <div class="bg-gray-800 rounded-lg max-w-2xl w-full max-h-[90vh] overflow-auto">
+        <div class="p-4 border-b border-gray-700 flex justify-between items-center">
+          <h3 class="font-semibold" data-i18n="comparison">Comparison View</h3>
+          <button id="closeModal" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+        </div>
+        <div class="p-4">
+          <div class="grid grid-cols-2 gap-4 mb-4">
+            <div>
+              <p class="text-xs text-gray-400 mb-1" data-i18n="baseline">Baseline</p>
+              <img id="compareBaseline" class="w-full rounded" alt="">
+            </div>
+            <div>
+              <p class="text-xs text-gray-400 mb-1" data-i18n="current">Current</p>
+              <img id="compareCurrent" class="w-full rounded" alt="">
+            </div>
+          </div>
+          <div id="comparisonMetrics" class="bg-gray-700 p-3 rounded-lg"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settingsModal" class="fixed inset-0 bg-black/90 z-50 hidden flex items-center justify-center p-4">
+      <div class="bg-gray-800 rounded-lg max-w-md w-full">
+        <div class="p-4 border-b border-gray-700 flex justify-between items-center">
+          <h3 class="font-semibold" data-i18n="settings">Settings</h3>
+          <button id="closeSettings" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+        </div>
+        <div class="p-4">
+          <div class="flex items-center justify-between py-3 border-b border-gray-700">
+            <div>
+              <p class="font-medium" data-i18n="voiceGuidance">Voice Guidance</p>
+              <p class="text-xs text-gray-400" data-i18n="voiceGuidanceDesc">Audio instructions for pose adjustment</p>
+            </div>
+            <button id="voiceToggleSettings" class="w-12 h-6 rounded-full bg-gray-600 relative transition-colors">
+              <span id="voiceToggleKnob" class="absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform"></span>
+            </button>
+          </div>
+          
+          <div class="py-3 border-b border-gray-700">
+            <p class="font-medium mb-2" data-i18n="account">Account</p>
+            <div id="loginBtn" class="text-sm text-emerald-400 cursor-pointer hover:underline" data-i18n="login">Login</div>
+            <div id="userMenu" class="hidden">
+              <p id="userEmail" class="text-sm text-gray-300 mb-2"></p>
+              <button id="logoutBtn" class="text-sm text-red-400 hover:underline" data-i18n="logout">Logout</button>
+            </div>
+          </div>
+          
+          <div class="py-3">
+            <div class="flex items-center gap-2 text-red-400 mb-1">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+              </svg>
+              <span data-i18n="resetData">Reset All Data</span>
+            </div>
+            <p class="text-xs text-gray-400 mb-2" data-i18n="resetDataDesc">Clear all measurements and baseline</p>
+            <button id="resetDataBtn" class="px-4 py-2 bg-red-600 hover:bg-red-700 rounded text-sm transition-colors" data-i18n="resetData">Reset All Data</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Auth Modal -->
+    <div id="authModal" class="fixed inset-0 bg-black/90 z-50 hidden flex items-center justify-center p-4">
+      <div class="bg-gray-800 rounded-lg max-w-md w-full">
+        <div class="p-4 border-b border-gray-700 flex justify-between items-center">
+          <h3 class="font-semibold" data-i18n="login">Login</h3>
+          <button id="closeAuthModal" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+        </div>
+        <div class="p-4">
+          <div id="authError" class="hidden bg-red-900/50 text-red-300 p-3 rounded mb-4 text-sm"></div>
+          
+          <form id="loginForm" class="space-y-4">
+            <div>
+              <label class="block text-sm text-gray-400 mb-1" data-i18n="email">Email</label>
+              <input type="email" id="loginEmail" class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-emerald-500 focus:outline-none" placeholder="email@example.com">
+            </div>
+            <div>
+              <label class="block text-sm text-gray-400 mb-1" data-i18n="password">Password</label>
+              <input type="password" id="loginPassword" class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-emerald-500 focus:outline-none" placeholder="••••••••">
+            </div>
+            <button type="submit" class="w-full py-2 bg-emerald-600 hover:bg-emerald-700 rounded font-semibold transition-colors" data-i18n="login">Login</button>
+            
+            <button type="button" id="googleLoginBtn" class="w-full py-2 bg-white text-gray-800 rounded font-semibold flex items-center justify-center gap-2 hover:bg-gray-100 transition-colors">
+              <svg class="w-5 h-5" viewBox="0 0 24 24">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+              </svg>
+              Google
+            </button>
+            
+            <p class="text-center text-sm text-gray-400">
+              <span data-i18n="guestMode">No account?</span>
+              <button type="button" id="showSignupBtn" class="text-emerald-400 hover:underline" data-i18n="signup">Sign Up</button>
+            </p>
+          </form>
+          
+          <form id="signupForm" class="space-y-4 hidden">
+            <div>
+              <label class="block text-sm text-gray-400 mb-1" data-i18n="email">Email</label>
+              <input type="email" id="signupEmail" class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-emerald-500 focus:outline-none" placeholder="email@example.com">
+            </div>
+            <div>
+              <label class="block text-sm text-gray-400 mb-1" data-i18n="password">Password</label>
+              <input type="password" id="signupPassword" class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-emerald-500 focus:outline-none" placeholder="••••••••">
+            </div>
+            <div>
+              <label class="block text-sm text-gray-400 mb-1" data-i18n="confirmPassword">Confirm Password</label>
+              <input type="password" id="signupConfirmPassword" class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-emerald-500 focus:outline-none" placeholder="••••••••">
+            </div>
+            <button type="submit" class="w-full py-2 bg-emerald-600 hover:bg-emerald-700 rounded font-semibold transition-colors" data-i18n="signup">Sign Up</button>
+            
+            <p class="text-center text-sm text-gray-400">
+              <span>Already have an account?</span>
+              <button type="button" id="showLoginBtn" class="text-emerald-400 hover:underline" data-i18n="login">Login</button>
+            </p>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- PDF Report Modal -->
+    <div id="reportModal" class="fixed inset-0 bg-black/90 z-50 hidden flex items-center justify-center p-4">
+      <div class="bg-white text-gray-900 rounded-lg max-w-2xl w-full max-h-[90vh] overflow-auto">
+        <div class="p-4 bg-gray-100 border-b border-gray-200 flex justify-between items-center sticky top-0">
+          <h3 class="font-semibold" data-i18n="reportTitle">GLP-1 Face Tracking Report</h3>
+          <button id="closeReportModal" class="text-gray-500 hover:text-gray-700 text-2xl">&times;</button>
+        </div>
+        <div id="reportContent" class="p-6">
+          <!-- Report content will be generated dynamically -->
+        </div>
+        <div class="p-4 bg-gray-100 border-t border-gray-200 flex justify-end gap-2 sticky bottom-0">
+          <button id="printReportBtn" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition-colors" data-i18n="printReport">Print</button>
+          <button id="downloadPDFBtn" class="px-4 py-2 bg-emerald-600 text-white rounded hover:bg-emerald-700 transition-colors" data-i18n="downloadPDF">Download PDF</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-20 left-1/2 transform -translate-x-1/2 bg-gray-700 px-4 py-2 rounded-lg shadow-lg hidden z-50">
+      <span id="toastMessage"></span>
+    </div>
+
+  </div>
+
+  <script src="js/utils.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/speech.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/metrics.js"></script>
+  <script src="js/poseEstimator.js"></script>
+  <script src="js/faceMesh.js"></script>
+  <script src="js/camera.js"></script>
+  <script src="js/analytics.js"></script>
+  <script src="js/visualization.js"></script>
+  <script src="js/supabase.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/sync.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

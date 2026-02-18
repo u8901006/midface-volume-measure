@@ -1,0 +1,21 @@
+{
+  "name": "glp1-face-track",
+  "version": "1.0.0",
+  "description": "Track midfacial volume changes for GLP-1 agonist users",
+  "scripts": {
+    "start": "npx serve src -p 3000",
+    "dev": "npx serve src -p 3000",
+    "build": "echo 'Static site - no build required'"
+  },
+  "keywords": [
+    "glp-1",
+    "face-tracking",
+    "volume-measurement",
+    "ozempic",
+    "wegovy",
+    "mounjaro",
+    "mediapipe"
+  ],
+  "author": "",
+  "license": "MIT"
+}
