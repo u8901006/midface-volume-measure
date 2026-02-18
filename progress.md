@@ -112,3 +112,24 @@ FaceMeshModule.drawMidfaceAnalysis(canvas, landmarks, true);
 | `src/js/metrics.js` | Modified | ~150 |
 | `src/js/faceMesh.js` | Modified | ~120 |
 | `calculate-midface-volume/SKILL.md` | Created | ~200 |
+
+---
+
+## Git Commit & Push
+
+**Commit:** `2058910`
+**Repository:** https://github.com/u8901006/midface-volume-measure
+**Branch:** main
+
+```
+feat: implement automatic midface region segmentation and volume loss detection
+
+- Add calculate-midface-volume skill with research literature reference
+- Implement MIDFACE_REGIONS with 7 anatomical area definitions
+- Add Merz Aesthetics Scale (0-4) scoring system
+- Implement volume calculation using z-depth and Shoelace formula
+- Add region visualization methods (masks, heatmaps, labels)
+- Create progress.md with implementation details
+```
+
+**Pushed at:** 2026-02-18
