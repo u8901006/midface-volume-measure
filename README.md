@@ -6,7 +6,7 @@ A web application for tracking midfacial volume changes in patients using GLP-1 
 
 ### Core Features
 - **Real-time Face Detection**: MediaPipe Face Mesh with 468 landmarks
-- **Pose-Guided Capture**: Only captures when head position is correct (±10° tolerance)
+- **Pose-Guided Capture**: Only captures when head position is correct (±5° tolerance)
 - **Voice Guidance**: Audio instructions for pose adjustment (EN/中文/日本語)
 - **Multi-language Support**: English, Traditional Chinese, Japanese
 - **Trend Visualization**: Chart.js powered volume change tracking

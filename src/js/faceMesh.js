@@ -230,20 +230,27 @@ const FaceMeshModule = {
   },
 
   drawMidfaceAnalysis(canvas, landmarks, showHeatmap = false) {
+    let landmarksForOverlay = landmarks;
+
     if (showHeatmap) {
-      const heatmap = Metrics.generateVolumeHeatmap(landmarks);
-      this.drawVolumeHeatmap(canvas, landmarks, heatmap);
+      const pose = PoseEstimator.calculatePose(landmarks);
+      const correctedLandmarks = Metrics.getPoseCorrectedLandmarks(landmarks, pose);
+      const heatmap = Metrics.generateVolumeHeatmap(correctedLandmarks);
+      this.drawVolumeHeatmap(canvas, correctedLandmarks, heatmap);
+      landmarksForOverlay = correctedLandmarks;
     } else {
       this.drawMidfaceRegions(canvas, landmarks, { showBorders: true, clear: true });
     }
     
-    this.drawLandmarks(canvas, landmarks);
+    this.drawLandmarks(canvas, landmarksForOverlay);
   },
 
   getMidfaceMetricsWithVisualization(landmarks) {
-    const midfaceVolume = Metrics.calculateMidfaceVolumeLoss(landmarks);
-    const merzScore = Metrics.calculateMerzOverallScore(landmarks);
-    const heatmap = Metrics.generateVolumeHeatmap(landmarks);
+    const pose = PoseEstimator.calculatePose(landmarks);
+    const correctedLandmarks = Metrics.getPoseCorrectedLandmarks(landmarks, pose);
+    const midfaceVolume = Metrics.calculateMidfaceVolumeLoss(correctedLandmarks);
+    const merzScore = Metrics.calculateMerzOverallScore(correctedLandmarks);
+    const heatmap = Metrics.generateVolumeHeatmap(correctedLandmarks);
     
     return {
       regions: midfaceVolume,

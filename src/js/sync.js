@@ -63,6 +63,7 @@ const Sync = {
             timestamp: local.timestamp,
             metrics: local.metrics,
             pose: local.pose,
+            metricsVersion: local.metricsVersion || local.metrics?.version,
             isBaseline: localBaseline?.id === local.id
           });
         }
@@ -78,6 +79,7 @@ const Sync = {
             timestamp: new Date(cloud.timestamp).getTime(),
             metrics: cloud.metrics,
             pose: cloud.pose,
+            metricsVersion: cloud.metrics?.version,
             imageData: null
           };
 

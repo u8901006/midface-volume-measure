@@ -145,6 +145,7 @@ git push origin main
 
 1. 進入專案 Settings → General
 2. Build Command 改為: `npm run build`
+3. `npm run build` 會先執行 `npm run predeploy:check`，若 `SUPABASE_ANON_KEY` 被截斷或格式錯誤會直接中止部署
 
 ---
 

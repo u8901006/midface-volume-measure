@@ -5,6 +5,11 @@ const App = {
   baseline: null,
   lastVoiceHint: null,
   weightChart: null,
+  isCapturing: false,
+  CAPTURE_SAMPLE_COUNT: 3,
+  CAPTURE_SAMPLE_INTERVAL_MS: 120,
+  CAPTURE_MAX_ATTEMPTS: 8,
+  METRICS_VERSION: 2,
 
   async init() {
     I18n.init();
@@ -300,60 +305,217 @@ const App = {
     this.measurements = await Storage.getAllMeasurements();
     this.weights = await Storage.getAllWeights();
     this.baseline = await Storage.getBaseline();
+
+    if (this.baseline && !this.isMeasurementVersionCompatible(this.baseline)) {
+      this.baseline = null;
+    }
+
     this.updateDashboard();
     this.updateAnalytics();
   },
 
   async capture() {
+    if (this.isCapturing) return;
     if (!FaceMeshModule.isPoseGood()) return;
 
-    UI.playSound('capture');
-    UI.animateButton(this.elements.captureBtn, 'capture');
+    this.isCapturing = true;
 
-    const data = CameraModule.capture();
-    if (!data) return;
+    try {
+      UI.playSound('capture');
+      UI.animateButton(this.elements.captureBtn, 'capture');
 
-    const metrics = Metrics.calculateAllMetrics(data.landmarks);
-    const pose = FaceMeshModule.getCurrentPose();
-    
-    const measurementData = {
-      imageData: data.imageData,
-      landmarks: data.landmarks,
-      metrics,
-      pose: pose ? { yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll } : null,
-      isBaseline: !this.baseline
-    };
-    
-    const id = await Storage.addMeasurement(measurementData);
+      const sampleResult = await this.captureMetricSamples();
+      if (!sampleResult) {
+        this.showToast(I18n.t('holdSteady'));
+        return;
+      }
 
-    if (!this.baseline) {
-      await Storage.setBaseline(id);
-      this.baseline = await Storage.getBaseline();
-      measurementData.isBaseline = true;
+      const metrics = {
+        ...sampleResult.metrics,
+        version: this.METRICS_VERSION
+      };
+
+      const measurementData = {
+        imageData: sampleResult.imageData,
+        landmarks: sampleResult.landmarks,
+        metrics,
+        pose: sampleResult.pose,
+        metricsVersion: this.METRICS_VERSION,
+        isBaseline: !this.baseline
+      };
+      
+      const id = await Storage.addMeasurement(measurementData);
+
+      if (!this.baseline) {
+        await Storage.setBaseline(id);
+        this.baseline = await Storage.getBaseline();
+        measurementData.isBaseline = true;
+      }
+
+      if (Auth.isLoggedIn) {
+        Sync.syncMeasurementToCloud({
+          timestamp: Date.now(),
+          metrics,
+          pose: measurementData.pose,
+          metricsVersion: measurementData.metricsVersion,
+          isBaseline: measurementData.isBaseline
+        });
+      }
+
+      UI.playSound('success');
+      UI.animateCaptureSuccess(this.elements.captureBtn);
+
+      await this.loadData();
+      this.showLastCapture(sampleResult.imageData, metrics);
+    } catch (error) {
+      console.error('Capture failed:', error);
+      this.showToast(I18n.t('positionFace'));
+    } finally {
+      this.isCapturing = false;
+    }
+  },
+
+  async captureMetricSamples() {
+    const samples = [];
+    let attempts = 0;
+
+    while (samples.length < this.CAPTURE_SAMPLE_COUNT && attempts < this.CAPTURE_MAX_ATTEMPTS) {
+      attempts += 1;
+
+      if (FaceMeshModule.isPoseGood()) {
+        const data = CameraModule.capture();
+        const pose = data ? PoseEstimator.calculatePose(data.landmarks) : null;
+        const metrics = data ? Metrics.calculateAllMetrics(data.landmarks, pose) : null;
+
+        if (data && pose?.isGoodPosition && this.isMetricsSnapshotValid(metrics)) {
+          samples.push({
+            imageData: data.imageData,
+            landmarks: data.landmarks,
+            pose: { yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll },
+            metrics
+          });
+        }
+      }
+
+      if (samples.length < this.CAPTURE_SAMPLE_COUNT) {
+        await this.sleep(this.CAPTURE_SAMPLE_INTERVAL_MS);
+      }
     }
 
-    if (Auth.isLoggedIn) {
-      Sync.syncMeasurementToCloud({
-        timestamp: Date.now(),
-        metrics,
-        pose: measurementData.pose,
-        isBaseline: measurementData.isBaseline
+    if (samples.length < this.CAPTURE_SAMPLE_COUNT) return null;
+
+    const latest = samples[samples.length - 1];
+    const averagedLandmarks = this.averageLandmarks(samples.map((sample) => sample.landmarks));
+    const metrics = Metrics.averageMetrics(samples.map((sample) => sample.metrics));
+    if (!averagedLandmarks || !this.isMetricsSnapshotValid(metrics)) return null;
+
+    const pose = {
+      yaw: samples.reduce((sum, sample) => sum + sample.pose.yaw, 0) / samples.length,
+      pitch: samples.reduce((sum, sample) => sum + sample.pose.pitch, 0) / samples.length,
+      roll: samples.reduce((sum, sample) => sum + sample.pose.roll, 0) / samples.length
+    };
+
+    return {
+      imageData: latest.imageData,
+      landmarks: averagedLandmarks,
+      metrics,
+      pose
+    };
+  },
+
+  averageLandmarks(landmarkSamples) {
+    if (!Array.isArray(landmarkSamples) || landmarkSamples.length === 0) return null;
+
+    const sampleCount = landmarkSamples.length;
+    const pointCount = landmarkSamples[0]?.length;
+    if (!pointCount) return null;
+
+    const averaged = [];
+
+    for (let i = 0; i < pointCount; i++) {
+      let sumX = 0;
+      let sumY = 0;
+      let sumZ = 0;
+
+      for (let j = 0; j < sampleCount; j++) {
+        const point = landmarkSamples[j]?.[i];
+        if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+          return null;
+        }
+
+        const zValue = Number.isFinite(point.z) ? point.z : 0;
+
+        sumX += point.x;
+        sumY += point.y;
+        sumZ += zValue;
+      }
+
+      averaged.push({
+        x: sumX / sampleCount,
+        y: sumY / sampleCount,
+        z: sumZ / sampleCount
       });
     }
 
-    UI.playSound('success');
-    UI.animateCaptureSuccess(this.elements.captureBtn);
+    return averaged;
+  },
 
-    await this.loadData();
-    this.showLastCapture(data.imageData, metrics);
+  isMetricsSnapshotValid(metrics) {
+    if (!metrics) return false;
+
+    return Number.isFinite(metrics.cheek?.left) &&
+           Number.isFinite(metrics.cheek?.right) &&
+           Number.isFinite(metrics.cheek?.width) &&
+           Number.isFinite(metrics.cheek?.average) &&
+           Number.isFinite(metrics.temple?.width) &&
+           Number.isFinite(metrics.temple?.leftDepth) &&
+           Number.isFinite(metrics.temple?.rightDepth) &&
+           Number.isFinite(metrics.temple?.average) &&
+           Number.isFinite(metrics.nasolabial?.left) &&
+           Number.isFinite(metrics.nasolabial?.right) &&
+           Number.isFinite(metrics.nasolabial?.average) &&
+           Number.isFinite(metrics.overallIndex);
+  },
+
+  isMeasurementVersionCompatible(measurement) {
+    if (!measurement) return false;
+
+    const version = this.getMeasurementVersion(measurement);
+    return version === this.METRICS_VERSION;
+  },
+
+  getMeasurementVersion(measurement) {
+    if (!measurement) return 1;
+
+    if (Number.isFinite(measurement.metricsVersion)) {
+      return measurement.metricsVersion;
+    }
+
+    if (Number.isFinite(measurement.metrics?.version)) {
+      return measurement.metrics.version;
+    }
+
+    return 1;
+  },
+
+  getComparableMeasurements() {
+    if (!this.baseline) return [];
+
+    const baselineVersion = this.getMeasurementVersion(this.baseline);
+    return this.measurements.filter((measurement) => this.getMeasurementVersion(measurement) === baselineVersion);
+  },
+
+  sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   },
 
   showLastCapture(imageData, metrics) {
     this.elements.lastCapture.classList.remove('hidden');
     this.elements.lastCaptureImg.src = imageData;
     this.elements.lastCaptureTime.textContent = Utils.formatDate(Date.now());
+    const comparableMeasurements = this.getComparableMeasurements();
     
-    if (this.baseline && this.measurements.length > 1) {
+    if (this.baseline && comparableMeasurements.length > 1) {
       const change = Metrics.calculateChange(metrics, this.baseline.metrics);
       this.elements.lastCaptureChange.textContent = change ? Utils.formatChange(change.overall) : I18n.t('baselineSet');
     } else {
@@ -371,7 +533,8 @@ const App = {
     this.elements.noBaseline.classList.add('hidden');
     this.elements.dashboardContent.classList.remove('hidden');
 
-    const latest = this.measurements[this.measurements.length - 1];
+    const comparableMeasurements = this.getComparableMeasurements();
+    const latest = comparableMeasurements[comparableMeasurements.length - 1];
     const change = Metrics.calculateChange(latest?.metrics, this.baseline.metrics);
     const weeks = Utils.weeksBetween(this.baseline.timestamp, latest?.timestamp || this.baseline.timestamp);
 
@@ -394,11 +557,11 @@ const App = {
     if (!Visualization.chart) {
       Visualization.initChart(this.elements.trendChart);
     }
-    Visualization.updateChart(this.measurements, this.baseline);
+    Visualization.updateChart(comparableMeasurements, this.baseline);
 
     Visualization.renderHistoryList(
       this.elements.historyList,
-      this.measurements,
+      comparableMeasurements,
       this.baseline,
       (m) => this.showComparison(m),
       (id) => this.deleteMeasurement(id)
@@ -415,14 +578,16 @@ const App = {
     this.elements.analyticsNoBaseline?.classList.add('hidden');
     this.elements.analyticsContent?.classList.remove('hidden');
 
-    this.updateHealthScore();
-    this.updateAlerts();
+    const comparableMeasurements = this.getComparableMeasurements();
+
+    this.updateHealthScore(comparableMeasurements);
+    this.updateAlerts(comparableMeasurements);
     this.updateWeightDisplay();
-    this.updateCorrelations();
+    this.updateCorrelations(comparableMeasurements);
   },
 
-  updateHealthScore() {
-    const latest = this.measurements[this.measurements.length - 1];
+  updateHealthScore(measurements) {
+    const latest = measurements[measurements.length - 1];
     if (!latest) return;
 
     const score = Analytics.calculateHealthScore(latest, this.baseline);
@@ -441,8 +606,8 @@ const App = {
       `${I18n.t('overallChange')}: ${Utils.formatChange(latestChange.overall)}` : '--';
   },
 
-  updateAlerts() {
-    const alerts = Analytics.generateTrendAlert(this.measurements, this.baseline);
+  updateAlerts(measurements) {
+    const alerts = Analytics.generateTrendAlert(measurements, this.baseline);
     
     if (!alerts || alerts.length === 0) {
       this.elements.alertsSection?.classList.add('hidden');
@@ -571,8 +736,8 @@ const App = {
     }
   },
 
-  updateCorrelations() {
-    const correlations = Analytics.calculateCorrelations(this.measurements);
+  updateCorrelations(measurements) {
+    const correlations = Analytics.calculateCorrelations(measurements);
     
     if (!correlations) {
       this.elements.corrCheekTemple.textContent = '--';
@@ -603,11 +768,12 @@ const App = {
   },
 
   generateReport() {
-    const latest = this.measurements[this.measurements.length - 1];
+    const comparableMeasurements = this.getComparableMeasurements();
+    const latest = comparableMeasurements[comparableMeasurements.length - 1];
     const change = latest ? Metrics.calculateChange(latest.metrics, this.baseline?.metrics) : null;
     const weeks = this.baseline ? Utils.weeksBetween(this.baseline.timestamp, Date.now()) : 0;
     const healthScore = latest ? Analytics.calculateHealthScore(latest, this.baseline) : null;
-    const correlations = Analytics.calculateCorrelations(this.measurements);
+    const correlations = Analytics.calculateCorrelations(comparableMeasurements);
     const latestWeight = this.weights[this.weights.length - 1];
 
     this.elements.reportContent.innerHTML = `
@@ -661,7 +827,7 @@ const App = {
 
       <div class="mb-6">
         <h4 class="font-semibold mb-3 text-lg border-b pb-2" data-i18n="reportMeasurements">Measurements</h4>
-        <p class="text-sm text-gray-500">Total measurements: ${this.measurements.length}</p>
+        <p class="text-sm text-gray-500">Total measurements: ${comparableMeasurements.length}</p>
         <p class="text-sm text-gray-500">Baseline date: ${this.baseline ? Utils.formatDate(this.baseline.timestamp) : '--'}</p>
       </div>
 

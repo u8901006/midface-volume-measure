@@ -1,8 +1,8 @@
 const PoseEstimator = {
   TOLERANCE: {
-    yaw: 10,
-    pitch: 10,
-    roll: 10
+    yaw: 5,
+    pitch: 5,
+    roll: 5
   },
 
   MODEL_POINTS: {

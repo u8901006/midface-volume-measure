@@ -5,8 +5,11 @@
   "scripts": {
     "start": "npm run build:config && npx serve src -p 3000",
     "dev": "npm run build:config && npx serve src -p 3000",
+    "predeploy:check": "node supabase/predeploy-check.js",
+    "test:predeploy-check": "node supabase/env-validator.test.js",
+    "test:pose-correction": "node tests/pose-correction.test.js",
     "build:config": "node supabase/build-config.js",
-    "build": "npm run build:config",
+    "build": "npm run predeploy:check && npm run build:config",
     "deploy": "npm run build"
   },
   "keywords": [

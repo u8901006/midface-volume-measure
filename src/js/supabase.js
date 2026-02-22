@@ -122,12 +122,20 @@ const SupabaseClient = {
     const user = (await this.getCurrentUser()).data.user;
     if (!user) throw new Error('Not authenticated');
 
+    const metricsPayload = {
+      ...(measurement.metrics || {})
+    };
+
+    if (!Number.isFinite(metricsPayload.version) && Number.isFinite(measurement.metricsVersion)) {
+      metricsPayload.version = measurement.metricsVersion;
+    }
+
     const { data, error } = await this.client
       .from('measurements')
       .insert({
         user_id: user.id,
         timestamp: new Date(measurement.timestamp).toISOString(),
-        metrics: measurement.metrics,
+        metrics: metricsPayload,
         pose: measurement.pose,
         is_baseline: measurement.isBaseline || false
       })

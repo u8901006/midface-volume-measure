@@ -44,7 +44,7 @@ Head pose significantly affects measurement accuracy. I implemented Euler angle 
 - **Pitch ($\beta$):** Up-down tilt  
 - **Roll ($\gamma$):** Side tilt
 
-The acceptable tolerance was set to $\pm 10°$ for all angles, ensuring consistent measurements across sessions.
+The acceptable tolerance was set to $\pm 5°$ for all angles, ensuring consistent measurements across sessions.
 
 ### 3. Privacy-First Architecture
 

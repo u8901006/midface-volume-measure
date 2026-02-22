@@ -39,6 +39,55 @@ const Metrics = {
     );
   },
 
+  toRadians(degrees) {
+    return (degrees * Math.PI) / 180;
+  },
+
+  getPoseCorrectedLandmarks(landmarks, pose) {
+    if (!pose || !Array.isArray(landmarks) || landmarks.length === 0) {
+      return landmarks;
+    }
+
+    const yawRad = this.toRadians(-(pose.yaw || 0));
+    const pitchRad = this.toRadians(-(pose.pitch || 0));
+    const rollRad = this.toRadians(-(pose.roll || 0));
+
+    const cy = Math.cos(yawRad);
+    const sy = Math.sin(yawRad);
+    const cp = Math.cos(pitchRad);
+    const sp = Math.sin(pitchRad);
+    const cr = Math.cos(rollRad);
+    const sr = Math.sin(rollRad);
+
+    const center = landmarks[this.LANDMARKS.noseTip] || landmarks[1] || landmarks[0];
+    if (!center) return landmarks;
+
+    return landmarks.map((point) => {
+      const x = point.x - center.x;
+      const y = point.y - center.y;
+      const z = (point.z || 0) - (center.z || 0);
+
+      // Apply inverse Tait-Bryan rotations in yaw -> pitch -> roll order.
+      const yawX = x * cy + z * sy;
+      const yawY = y;
+      const yawZ = -x * sy + z * cy;
+
+      const pitchX = yawX;
+      const pitchY = yawY * cp - yawZ * sp;
+      const pitchZ = yawY * sp + yawZ * cp;
+
+      const rollX = pitchX * cr - pitchY * sr;
+      const rollY = pitchX * sr + pitchY * cr;
+      const rollZ = pitchZ;
+
+      return {
+        x: rollX + center.x,
+        y: rollY + center.y,
+        z: rollZ + (center.z || 0)
+      };
+    });
+  },
+
   calculateInterPupillaryDistance(landmarks) {
     const leftPupil = this.getAveragePosition(landmarks, [468, 469, 470, 471]);
     const rightPupil = this.getAveragePosition(landmarks, [473, 474, 475, 476]);
@@ -108,10 +157,11 @@ const Metrics = {
     };
   },
 
-  calculateAllMetrics(landmarks) {
-    const cheek = this.calculateCheekIndex(landmarks);
-    const temple = this.calculateTempleIndex(landmarks);
-    const nasolabial = this.calculateNasolabialIndex(landmarks);
+  calculateAllMetrics(landmarks, pose = null) {
+    const correctedLandmarks = this.getPoseCorrectedLandmarks(landmarks, pose);
+    const cheek = this.calculateCheekIndex(correctedLandmarks);
+    const temple = this.calculateTempleIndex(correctedLandmarks);
+    const nasolabial = this.calculateNasolabialIndex(correctedLandmarks);
     
     const overallIndex = (
       cheek.average * 0.5 +
@@ -123,6 +173,79 @@ const Metrics = {
       cheek,
       temple,
       nasolabial,
+      overallIndex,
+      timestamp: Date.now()
+    };
+  },
+
+  averageMetrics(metricSamples) {
+    if (!Array.isArray(metricSamples) || metricSamples.length === 0) return null;
+
+    const count = metricSamples.length;
+    const avg = (getter) => {
+      let total = 0;
+      let validCount = 0;
+      for (let i = 0; i < count; i++) {
+        const sample = metricSamples[i];
+        if (!sample || typeof sample !== 'object') return null;
+
+        const value = getter(sample);
+        if (!Number.isFinite(value)) return null;
+        total += value;
+        validCount += 1;
+      }
+      if (validCount !== count) return null;
+      return total / validCount;
+    };
+
+    const cheekLeft = avg((m) => m?.cheek?.left);
+    const cheekRight = avg((m) => m?.cheek?.right);
+    const cheekWidth = avg((m) => m?.cheek?.width);
+    const cheekAverage = avg((m) => m?.cheek?.average);
+    const templeWidth = avg((m) => m?.temple?.width);
+    const templeLeftDepth = avg((m) => m?.temple?.leftDepth);
+    const templeRightDepth = avg((m) => m?.temple?.rightDepth);
+    const templeAverage = avg((m) => m?.temple?.average);
+    const nasolabialLeft = avg((m) => m?.nasolabial?.left);
+    const nasolabialRight = avg((m) => m?.nasolabial?.right);
+    const nasolabialAverage = avg((m) => m?.nasolabial?.average);
+    const overallIndex = avg((m) => m?.overallIndex);
+
+    if (
+      cheekLeft === null ||
+      cheekRight === null ||
+      cheekWidth === null ||
+      cheekAverage === null ||
+      templeWidth === null ||
+      templeLeftDepth === null ||
+      templeRightDepth === null ||
+      templeAverage === null ||
+      nasolabialLeft === null ||
+      nasolabialRight === null ||
+      nasolabialAverage === null ||
+      overallIndex === null
+    ) {
+      return null;
+    }
+
+    return {
+      cheek: {
+        left: cheekLeft,
+        right: cheekRight,
+        width: cheekWidth,
+        average: cheekAverage
+      },
+      temple: {
+        width: templeWidth,
+        leftDepth: templeLeftDepth,
+        rightDepth: templeRightDepth,
+        average: templeAverage
+      },
+      nasolabial: {
+        left: nasolabialLeft,
+        right: nasolabialRight,
+        average: nasolabialAverage
+      },
       overallIndex,
       timestamp: Date.now()
     };
@@ -287,7 +410,7 @@ const Metrics = {
         average: (leftVol.volumeScore + rightVol.volumeScore) / 2,
         merzScoreLeft: this.mapToMerzScale(leftVol.volumeScore, thresholds),
         merzScoreRight: this.mapToMerzScale(rightVol.volumeScore, thresholds),
-        merzScoreAverage: this.mapToMerzScore((leftVol.volumeScore + rightVol.volumeScore) / 2, thresholds)
+        merzScoreAverage: this.mapToMerzScale((leftVol.volumeScore + rightVol.volumeScore) / 2, thresholds)
       };
     });
     
@@ -326,11 +449,12 @@ const Metrics = {
     return heatmap;
   },
 
-  calculateAllMidfaceMetrics(landmarks) {
-    const basicMetrics = this.calculateAllMetrics(landmarks);
-    const midfaceVolume = this.calculateMidfaceVolumeLoss(landmarks);
-    const merzScore = this.calculateMerzOverallScore(landmarks);
-    const heatmap = this.generateVolumeHeatmap(landmarks);
+  calculateAllMidfaceMetrics(landmarks, pose = null) {
+    const correctedLandmarks = this.getPoseCorrectedLandmarks(landmarks, pose);
+    const basicMetrics = this.calculateAllMetrics(correctedLandmarks);
+    const midfaceVolume = this.calculateMidfaceVolumeLoss(correctedLandmarks);
+    const merzScore = this.calculateMerzOverallScore(correctedLandmarks);
+    const heatmap = this.generateVolumeHeatmap(correctedLandmarks);
     
     return {
       ...basicMetrics,
