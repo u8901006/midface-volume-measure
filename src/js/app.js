@@ -12,7 +12,7 @@ const App = {
   CAPTURE_SAMPLE_COUNT: 3,
   CAPTURE_SAMPLE_INTERVAL_MS: 120,
   CAPTURE_MAX_ATTEMPTS: 8,
-  METRICS_VERSION: 2,
+  METRICS_VERSION: 3,
   METRIC_SHADOW_COMPARE_INTERVAL: 20,
   METRIC_SHADOW_ABSOLUTE_TOLERANCE: 0.05,
   METRIC_SHADOW_RELATIVE_TOLERANCE: 0.03,
@@ -380,25 +380,35 @@ const App = {
 
   async createAndInitComputeBackend(backendName) {
     const root = typeof globalThis === 'object' && globalThis ? globalThis : {};
+    const backendLabel = backendName || 'unknown';
+    let backend = null;
+    let initHandledByFactory = false;
 
     if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.createWithInit === 'function') {
-      return root.ComputeBackendFactory.createWithInit({ backend: backendName });
-    }
-
-    let backend = null;
-
-    if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.create === 'function') {
+      backend = await root.ComputeBackendFactory.createWithInit({ backend: backendName });
+      initHandledByFactory = true;
+    } else if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.create === 'function') {
       backend = root.ComputeBackendFactory.create({ backend: backendName });
     } else if (typeof root.createComputeBackend === 'function') {
       backend = root.createComputeBackend({ backend: backendName });
     }
 
     if (!backend) {
-      return null;
+      throw new Error(`${backendLabel} backend is unavailable.`);
     }
 
-    if (typeof backend.init === 'function') {
-      await backend.init();
+    if (typeof backend.isAvailable === 'function') {
+      const isAvailable = await backend.isAvailable();
+      if (isAvailable === false) {
+        throw new Error(`${backendLabel} backend is unavailable.`);
+      }
+    }
+
+    if (!initHandledByFactory && typeof backend.init === 'function') {
+      const initResult = await backend.init();
+      if (initResult === null || initResult === false) {
+        throw new Error(`${backendLabel} backend init returned unavailable state.`);
+      }
     }
 
     return backend;

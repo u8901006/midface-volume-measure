@@ -1,6 +1,7 @@
 const SupabaseClient = {
   client: null,
   isInitialized: false,
+  DEFAULT_METRICS_VERSION: 3,
   SUPABASE_URL: null,
   SUPABASE_ANON_KEY: null,
 
@@ -126,8 +127,12 @@ const SupabaseClient = {
       ...(measurement.metrics || {})
     };
 
-    if (!Number.isFinite(metricsPayload.version) && Number.isFinite(measurement.metricsVersion)) {
-      metricsPayload.version = measurement.metricsVersion;
+    if (!Number.isFinite(metricsPayload.version)) {
+      if (Number.isFinite(measurement.metricsVersion)) {
+        metricsPayload.version = measurement.metricsVersion;
+      } else {
+        metricsPayload.version = this.DEFAULT_METRICS_VERSION;
+      }
     }
 
     const { data, error } = await this.client
