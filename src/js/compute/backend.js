@@ -1,16 +1,57 @@
-function createComputeBackend(options = {}) {
-  const backendName = typeof options.backend === 'string' ? options.backend : 'cpu';
+function getSupportedComputeBackends() {
+  return ['cpu'];
+}
 
-  return {
-    name: backendName,
-    isAvailable() {
-      return backendName === 'cpu';
-    },
-    async init() {
-      return true;
-    },
-    async run(task = null) {
-      return task;
+function normalizeBackendSelection(options = {}) {
+  if (options.backend === undefined || options.backend === null) {
+    return 'cpu';
+  }
+
+  if (typeof options.backend !== 'string') {
+    throw new TypeError('Compute backend must be a string when provided.');
+  }
+
+  const selectedBackend = options.backend.trim().toLowerCase();
+  if (selectedBackend.length === 0) {
+    throw new Error('Compute backend cannot be an empty string.');
+  }
+
+  return selectedBackend;
+}
+
+function assertBackendContract(backend, expectedName) {
+  if (!backend || typeof backend !== 'object') {
+    throw new Error(`Compute backend ${expectedName} did not return an object.`);
+  }
+
+  if (backend.name !== expectedName) {
+    throw new Error(`Compute backend identity mismatch: expected ${expectedName}, got ${backend.name}.`);
+  }
+
+  if (typeof backend.isAvailable !== 'function' || typeof backend.init !== 'function' || typeof backend.run !== 'function') {
+    throw new Error(`Compute backend ${expectedName} does not implement required methods.`);
+  }
+}
+
+function createComputeBackend(options = {}) {
+  const backendName = normalizeBackendSelection(options);
+  const supportedBackends = getSupportedComputeBackends();
+
+  if (!supportedBackends.includes(backendName)) {
+    throw new Error(
+      `Unsupported compute backend: ${backendName}. Supported backends: ${supportedBackends.join(', ')}.`
+    );
+  }
+
+  if (backendName === 'cpu') {
+    if (typeof CpuBackend !== 'function') {
+      throw new Error('CpuBackend is unavailable. Load js/compute/cpu-backend.js before js/compute/backend.js.');
     }
-  };
+
+    const backend = new CpuBackend();
+    assertBackendContract(backend, backendName);
+    return backend;
+  }
+
+  throw new Error(`No backend constructor registered for ${backendName}.`);
 }
