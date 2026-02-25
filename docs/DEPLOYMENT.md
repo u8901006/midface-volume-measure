@@ -101,9 +101,14 @@ npm run build:config
 
 ```bash
 npm run dev
+npm run test:compute-backends
+npm run test:pose-correction
+npm run test:predeploy-check
 ```
 
 開啟瀏覽器訪問 `http://localhost:3000`
+
+`test:compute-backends` 會一次執行後端計算相關測試（CPU / WebGPU 偵測、初始化與執行期 fallback、觀測指標、metric shadow compare、metrics version v3 相容性）。
 
 ---
 
@@ -146,6 +151,13 @@ git push origin main
 1. 進入專案 Settings → General
 2. Build Command 改為: `npm run build`
 3. `npm run build` 會先執行 `npm run predeploy:check`，若 `SUPABASE_ANON_KEY` 被截斷或格式錯誤會直接中止部署
+
+### 6.5 WebGPU 漸進式加速說明（部署後行為）
+
+- 若設定為 `webgpu`，系統會先嘗試 WebGPU；不可用或初始化失敗時自動降級到 `cpu`
+- 執行期間若 WebGPU 計算失敗，會自動切換到 `cpu` 繼續運作
+- UI 會顯示觀測指標：目前 backend 與 fallback 次數
+- 量測資料維持 `metrics.version = 3`（相容性基線 v3）
 
 ---
 

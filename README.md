@@ -40,6 +40,27 @@ npm start
 - Modern browser with camera access
 - HTTPS or localhost (required for camera API)
 
+## Compute Backend (Progressive Acceleration)
+
+- Default compute backend is `cpu`; optional acceleration uses `webgpu` when configured.
+- Progressive fallback behavior:
+  - Init phase: if `webgpu` is unavailable or init fails, app automatically falls back to `cpu`.
+  - Runtime phase: if `webgpu` errors, app retries on `cpu`; if both fail, error keeps original + fallback context.
+  - Guard phase: periodic CPU shadow compare can demote `webgpu` to `cpu` when drift exceeds tolerance.
+- Observability indicators are surfaced in UI and runtime stats:
+  - Active backend (`computeBackendValue`)
+  - Fallback count (`computeFallbackCountValue`)
+  - Programmatic stats via `App.getComputeStats()` including `lastFallbackReason`.
+- Compatibility baseline is metrics version `v3` (`METRICS_VERSION = 3`), persisted as `metrics.version` for local/cloud sync.
+
+### Backend Test Commands
+
+```bash
+npm run test:compute-backends
+npm run test:pose-correction
+npm run test:predeploy-check
+```
+
 ## Screens
 
 ### Capture

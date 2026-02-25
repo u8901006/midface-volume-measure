@@ -240,6 +240,18 @@ async speak(text, lang) {
 }
 ```
 
+### Challenge 7: Progressive WebGPU Acceleration with Safe CPU Fallback
+
+**Problem:** Browser/device support for `webgpu` is inconsistent, and runtime compute paths can fail even after successful initialization.
+
+**Solution:** Implemented a progressive backend strategy:
+- Start from configured backend (`webgpu` or `cpu`), with automatic init fallback from `webgpu` to `cpu`
+- Runtime fallback to `cpu` when `webgpu` throws
+- Periodic CPU shadow comparison to demote `webgpu` when metric drift exceeds tolerance
+- Lightweight observability via active backend + fallback counter indicators, with `lastFallbackReason` in runtime stats
+
+This keeps measurement flow resilient while preserving compatibility with metrics version `v3` in local/cloud payloads.
+
 ## Results
 
 After several iterations, the app now provides:
