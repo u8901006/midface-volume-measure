@@ -27,9 +27,9 @@ function loadCreateComputeBackend(options = {}) {
   };
 }
 
-function run(name, fn) {
+async function run(name, fn) {
   try {
-    fn();
+    await fn();
     console.log(`PASS: ${name}`);
   } catch (error) {
     console.error(`FAIL: ${name}`);
@@ -38,75 +38,83 @@ function run(name, fn) {
   }
 }
 
-run('createComputeBackend is defined', () => {
-  const { createComputeBackend } = loadCreateComputeBackend();
-  assert.strictEqual(typeof createComputeBackend, 'function');
-});
+async function main() {
+  await run('createComputeBackend is defined', async () => {
+    const { createComputeBackend } = loadCreateComputeBackend();
+    assert.strictEqual(typeof createComputeBackend, 'function');
+  });
 
-run('createComputeBackend returns cpu backend by default', () => {
-  const { createComputeBackend } = loadCreateComputeBackend();
-  const backend = createComputeBackend();
+  await run('createComputeBackend returns cpu backend by default', async () => {
+    const { createComputeBackend } = loadCreateComputeBackend();
+    const backend = createComputeBackend();
 
-  assert.ok(backend && typeof backend === 'object');
-  assert.strictEqual(backend.name, 'cpu');
-  assert.strictEqual(typeof backend.isAvailable, 'function');
-  assert.strictEqual(typeof backend.init, 'function');
-  assert.strictEqual(typeof backend.run, 'function');
-  assert.strictEqual(backend.isAvailable(), true);
-});
+    assert.ok(backend && typeof backend === 'object');
+    assert.strictEqual(backend.name, 'cpu');
+    assert.strictEqual(typeof backend.isAvailable, 'function');
+    assert.strictEqual(typeof backend.init, 'function');
+    assert.strictEqual(typeof backend.run, 'function');
+    assert.strictEqual(backend.isAvailable(), true);
+  });
 
-run('createComputeBackend supports explicit cpu selection', () => {
-  const { createComputeBackend } = loadCreateComputeBackend();
-  const backend = createComputeBackend({ backend: 'cpu' });
+  await run('createComputeBackend supports explicit cpu selection', async () => {
+    const { createComputeBackend } = loadCreateComputeBackend();
+    const backend = createComputeBackend({ backend: 'cpu' });
 
-  assert.strictEqual(backend.name, 'cpu');
-  assert.strictEqual(backend.isAvailable(), true);
-});
+    assert.strictEqual(backend.name, 'cpu');
+    assert.strictEqual(backend.isAvailable(), true);
+  });
 
-run('createComputeBackend throws for unavailable webgpu backend', () => {
-  const { createComputeBackend } = loadCreateComputeBackend();
-  assert.throws(
-    () => createComputeBackend({ backend: 'webgpu' }),
-    /WebGPU backend is not available/i
-  );
-});
+  await run('createComputeBackend throws for unavailable webgpu backend', async () => {
+    const { createComputeBackend } = loadCreateComputeBackend();
+    assert.throws(
+      () => createComputeBackend({ backend: 'webgpu' }),
+      /WebGPU backend is not available/i
+    );
+  });
 
-run('createComputeBackend returns webgpu when available', () => {
-  const navigator = {
-    gpu: {
-      requestAdapter: async () => ({
-        requestDevice: async () => ({})
-      })
-    }
-  };
-  const { createComputeBackend } = loadCreateComputeBackend({ includeWebGpuBackend: true, navigator });
-  const backend = createComputeBackend({ backend: 'webgpu' });
+  await run('createComputeBackend returns webgpu when available', async () => {
+    const navigator = {
+      gpu: {
+        requestAdapter: async () => ({
+          requestDevice: async () => ({})
+        })
+      }
+    };
+    const { createComputeBackend } = loadCreateComputeBackend({ includeWebGpuBackend: true, navigator });
+    const backend = createComputeBackend({ backend: 'webgpu' });
 
-  assert.ok(backend && typeof backend === 'object');
-  assert.strictEqual(backend.name, 'webgpu');
-  assert.strictEqual(typeof backend.isAvailable, 'function');
-  assert.strictEqual(typeof backend.init, 'function');
-  assert.strictEqual(typeof backend.run, 'function');
-  assert.strictEqual(backend.isAvailable(), true);
-});
+    assert.ok(backend && typeof backend === 'object');
+    assert.strictEqual(backend.name, 'webgpu');
+    assert.strictEqual(typeof backend.isAvailable, 'function');
+    assert.strictEqual(typeof backend.init, 'function');
+    assert.strictEqual(typeof backend.run, 'function');
+    assert.strictEqual(backend.isAvailable(), true);
+  });
 
-run('createComputeBackend validates backend option type', () => {
-  const { createComputeBackend } = loadCreateComputeBackend();
-  assert.throws(
-    () => createComputeBackend({ backend: 123 }),
-    /must be a string/i
-  );
-});
+  await run('createComputeBackend validates backend option type', async () => {
+    const { createComputeBackend } = loadCreateComputeBackend();
+    assert.throws(
+      () => createComputeBackend({ backend: 123 }),
+      /must be a string/i
+    );
+  });
 
-run('createComputeBackendWithInit falls back to cpu when webgpu init fails', async () => {
-  const navigator = {
-    gpu: {
-      requestAdapter: async () => null
-    }
-  };
-  const { createComputeBackendWithInit } = loadCreateComputeBackend({ includeWebGpuBackend: true, navigator });
-  const backend = await createComputeBackendWithInit({ backend: 'webgpu' });
+  await run('createComputeBackendWithInit falls back to cpu when webgpu init fails', async () => {
+    const navigator = {
+      gpu: {
+        requestAdapter: async () => null
+      }
+    };
+    const { createComputeBackendWithInit } = loadCreateComputeBackend({ includeWebGpuBackend: true, navigator });
+    const backend = await createComputeBackendWithInit({ backend: 'webgpu' });
 
-  assert.ok(backend && typeof backend === 'object');
-  assert.strictEqual(backend.name, 'cpu');
+    assert.ok(backend && typeof backend === 'object');
+    assert.strictEqual(backend.name, 'cpu');
+  });
+}
+
+main().catch((error) => {
+  console.error('FAIL: compute-backend test runner crashed');
+  console.error(error.message);
+  process.exitCode = 1;
 });

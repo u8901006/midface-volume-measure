@@ -317,50 +317,53 @@ const App = {
   },
 
   async initComputeBackend() {
-    const root = typeof globalThis === 'object' && globalThis ? globalThis : {};
     const configuredBackend = await this.getConfiguredComputeBackend();
 
     try {
-      if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.createWithInit === 'function') {
-        this.computeBackend = await root.ComputeBackendFactory.createWithInit({ backend: configuredBackend });
-        return;
-      }
-
-      if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.create === 'function') {
-        this.computeBackend = root.ComputeBackendFactory.create({ backend: configuredBackend });
-      } else if (typeof root.createComputeBackend === 'function') {
-        this.computeBackend = root.createComputeBackend({ backend: configuredBackend });
-      } else {
-        this.computeBackend = null;
-        return;
-      }
-
-      if (this.computeBackend && typeof this.computeBackend.init === 'function') {
-        await this.computeBackend.init();
-      }
+      this.computeBackend = await this.createAndInitComputeBackend(configuredBackend);
     } catch (error) {
       if (configuredBackend !== 'webgpu') {
         throw error;
       }
 
-      if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.createWithInit === 'function') {
-        this.computeBackend = await root.ComputeBackendFactory.createWithInit({ backend: 'cpu' });
-        return;
-      }
-
-      if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.create === 'function') {
-        this.computeBackend = root.ComputeBackendFactory.create({ backend: 'cpu' });
-      } else if (typeof root.createComputeBackend === 'function') {
-        this.computeBackend = root.createComputeBackend({ backend: 'cpu' });
-      } else {
-        this.computeBackend = null;
-        return;
-      }
-
-      if (this.computeBackend && typeof this.computeBackend.init === 'function') {
-        await this.computeBackend.init();
-      }
+      this.computeBackend = await this.createAndInitComputeBackend('cpu');
     }
+  },
+
+  async createAndInitComputeBackend(backendName) {
+    const root = typeof globalThis === 'object' && globalThis ? globalThis : {};
+
+    if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.createWithInit === 'function') {
+      return root.ComputeBackendFactory.createWithInit({ backend: backendName });
+    }
+
+    let backend = null;
+
+    if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.create === 'function') {
+      backend = root.ComputeBackendFactory.create({ backend: backendName });
+    } else if (typeof root.createComputeBackend === 'function') {
+      backend = root.createComputeBackend({ backend: backendName });
+    }
+
+    if (!backend) {
+      return null;
+    }
+
+    if (typeof backend.init === 'function') {
+      await backend.init();
+    }
+
+    return backend;
+  },
+
+  async fallbackComputeBackendToCpu() {
+    const cpuBackend = await this.createAndInitComputeBackend('cpu');
+    if (!cpuBackend) {
+      throw new Error('CPU backend is unavailable for runtime fallback.');
+    }
+
+    this.computeBackend = cpuBackend;
+    return this.computeBackend;
   },
 
   async getConfiguredComputeBackend() {
@@ -383,7 +386,17 @@ const App = {
 
   async computeMetrics(landmarks, pose) {
     if (this.computeBackend && typeof this.computeBackend.run === 'function') {
-      return this.computeBackend.run({ landmarks, pose });
+      try {
+        return await this.computeBackend.run({ landmarks, pose });
+      } catch (error) {
+        const currentBackendName = this.computeBackend?.name;
+        if (currentBackendName === 'cpu') {
+          throw error;
+        }
+
+        await this.fallbackComputeBackendToCpu();
+        return this.computeBackend.run({ landmarks, pose });
+      }
     }
 
     return Metrics.calculateAllMetrics(landmarks, pose);
