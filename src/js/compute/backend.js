@@ -81,9 +81,31 @@ function createComputeBackend(options = {}) {
   throw new Error(`No backend constructor registered for ${backendName}.`);
 }
 
+async function createComputeBackendWithInit(options = {}) {
+  const selectedBackendName = normalizeBackendSelection(options);
+  const backend = createComputeBackend({ backend: selectedBackendName });
+
+  try {
+    await backend.init();
+    return backend;
+  } catch (error) {
+    if (selectedBackendName !== 'webgpu') {
+      throw error;
+    }
+
+    const fallbackBackend = createComputeBackend({ backend: 'cpu' });
+    await fallbackBackend.init();
+    return fallbackBackend;
+  }
+}
+
 const ComputeBackendFactory = {
   create(options = {}) {
     return createComputeBackend(options);
+  },
+
+  async createWithInit(options = {}) {
+    return createComputeBackendWithInit(options);
   }
 };
 

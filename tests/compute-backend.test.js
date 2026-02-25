@@ -17,8 +17,14 @@ function loadCreateComputeBackend(options = {}) {
   if (includeWebGpuBackend) {
     vm.runInContext(`${webGpuBackendCode}\nthis.WebGpuBackend = WebGpuBackend;`, context);
   }
-  vm.runInContext(`${code}\nthis.createComputeBackend = createComputeBackend;`, context);
-  return context.createComputeBackend;
+  vm.runInContext(
+    `${code}\nthis.createComputeBackend = createComputeBackend;\nthis.createComputeBackendWithInit = createComputeBackendWithInit;`,
+    context
+  );
+  return {
+    createComputeBackend: context.createComputeBackend,
+    createComputeBackendWithInit: context.createComputeBackendWithInit
+  };
 }
 
 function run(name, fn) {
@@ -33,12 +39,12 @@ function run(name, fn) {
 }
 
 run('createComputeBackend is defined', () => {
-  const createComputeBackend = loadCreateComputeBackend();
+  const { createComputeBackend } = loadCreateComputeBackend();
   assert.strictEqual(typeof createComputeBackend, 'function');
 });
 
 run('createComputeBackend returns cpu backend by default', () => {
-  const createComputeBackend = loadCreateComputeBackend();
+  const { createComputeBackend } = loadCreateComputeBackend();
   const backend = createComputeBackend();
 
   assert.ok(backend && typeof backend === 'object');
@@ -50,7 +56,7 @@ run('createComputeBackend returns cpu backend by default', () => {
 });
 
 run('createComputeBackend supports explicit cpu selection', () => {
-  const createComputeBackend = loadCreateComputeBackend();
+  const { createComputeBackend } = loadCreateComputeBackend();
   const backend = createComputeBackend({ backend: 'cpu' });
 
   assert.strictEqual(backend.name, 'cpu');
@@ -58,7 +64,7 @@ run('createComputeBackend supports explicit cpu selection', () => {
 });
 
 run('createComputeBackend throws for unavailable webgpu backend', () => {
-  const createComputeBackend = loadCreateComputeBackend();
+  const { createComputeBackend } = loadCreateComputeBackend();
   assert.throws(
     () => createComputeBackend({ backend: 'webgpu' }),
     /WebGPU backend is not available/i
@@ -73,7 +79,7 @@ run('createComputeBackend returns webgpu when available', () => {
       })
     }
   };
-  const createComputeBackend = loadCreateComputeBackend({ includeWebGpuBackend: true, navigator });
+  const { createComputeBackend } = loadCreateComputeBackend({ includeWebGpuBackend: true, navigator });
   const backend = createComputeBackend({ backend: 'webgpu' });
 
   assert.ok(backend && typeof backend === 'object');
@@ -85,9 +91,22 @@ run('createComputeBackend returns webgpu when available', () => {
 });
 
 run('createComputeBackend validates backend option type', () => {
-  const createComputeBackend = loadCreateComputeBackend();
+  const { createComputeBackend } = loadCreateComputeBackend();
   assert.throws(
     () => createComputeBackend({ backend: 123 }),
     /must be a string/i
   );
+});
+
+run('createComputeBackendWithInit falls back to cpu when webgpu init fails', async () => {
+  const navigator = {
+    gpu: {
+      requestAdapter: async () => null
+    }
+  };
+  const { createComputeBackendWithInit } = loadCreateComputeBackend({ includeWebGpuBackend: true, navigator });
+  const backend = await createComputeBackendWithInit({ backend: 'webgpu' });
+
+  assert.ok(backend && typeof backend === 'object');
+  assert.strictEqual(backend.name, 'cpu');
 });

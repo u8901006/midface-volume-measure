@@ -320,17 +320,46 @@ const App = {
     const root = typeof globalThis === 'object' && globalThis ? globalThis : {};
     const configuredBackend = await this.getConfiguredComputeBackend();
 
-    if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.create === 'function') {
-      this.computeBackend = root.ComputeBackendFactory.create({ backend: configuredBackend });
-    } else if (typeof root.createComputeBackend === 'function') {
-      this.computeBackend = root.createComputeBackend({ backend: configuredBackend });
-    } else {
-      this.computeBackend = null;
-      return;
-    }
+    try {
+      if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.createWithInit === 'function') {
+        this.computeBackend = await root.ComputeBackendFactory.createWithInit({ backend: configuredBackend });
+        return;
+      }
 
-    if (this.computeBackend && typeof this.computeBackend.init === 'function') {
-      await this.computeBackend.init();
+      if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.create === 'function') {
+        this.computeBackend = root.ComputeBackendFactory.create({ backend: configuredBackend });
+      } else if (typeof root.createComputeBackend === 'function') {
+        this.computeBackend = root.createComputeBackend({ backend: configuredBackend });
+      } else {
+        this.computeBackend = null;
+        return;
+      }
+
+      if (this.computeBackend && typeof this.computeBackend.init === 'function') {
+        await this.computeBackend.init();
+      }
+    } catch (error) {
+      if (configuredBackend !== 'webgpu') {
+        throw error;
+      }
+
+      if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.createWithInit === 'function') {
+        this.computeBackend = await root.ComputeBackendFactory.createWithInit({ backend: 'cpu' });
+        return;
+      }
+
+      if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.create === 'function') {
+        this.computeBackend = root.ComputeBackendFactory.create({ backend: 'cpu' });
+      } else if (typeof root.createComputeBackend === 'function') {
+        this.computeBackend = root.createComputeBackend({ backend: 'cpu' });
+      } else {
+        this.computeBackend = null;
+        return;
+      }
+
+      if (this.computeBackend && typeof this.computeBackend.init === 'function') {
+        await this.computeBackend.init();
+      }
     }
   },
 
