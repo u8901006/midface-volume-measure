@@ -98,3 +98,36 @@ run('App.initComputeBackend falls back to cpu when webgpu init fails', async () 
   assert.ok(context.App.computeBackend);
   assert.strictEqual(context.App.computeBackend.name, 'cpu');
 });
+
+run('App.initComputeBackend falls back to cpu for mixed-case WebGPU config on init failure', async () => {
+  const requestedBackends = [];
+  const context = loadApp({
+    Storage: {
+      getSetting: async () => 'WebGPU'
+    },
+    ComputeBackendFactory: {
+      create: ({ backend } = {}) => {
+        requestedBackends.push(backend);
+        const normalizedBackend = typeof backend === 'string' ? backend.toLowerCase() : backend;
+
+        return {
+          name: normalizedBackend,
+          isAvailable: () => true,
+          init: async () => {
+            if (normalizedBackend === 'webgpu') {
+              throw new Error('WebGPU init failed');
+            }
+            return true;
+          },
+          run: async () => ({ overallIndex: 1 })
+        };
+      }
+    }
+  });
+
+  await context.App.initComputeBackend();
+
+  assert.deepStrictEqual(requestedBackends, ['WebGPU', 'cpu']);
+  assert.ok(context.App.computeBackend);
+  assert.strictEqual(context.App.computeBackend.name, 'cpu');
+});

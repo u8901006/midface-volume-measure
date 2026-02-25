@@ -377,7 +377,7 @@ const App = {
         this.updateComputeStatsUI();
       }
     } catch (error) {
-      if (configuredBackend !== 'webgpu') {
+      if (requestedBackend !== 'webgpu') {
         throw error;
       }
 
