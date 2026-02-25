@@ -80,3 +80,13 @@ function createComputeBackend(options = {}) {
 
   throw new Error(`No backend constructor registered for ${backendName}.`);
 }
+
+const ComputeBackendFactory = {
+  create(options = {}) {
+    return createComputeBackend(options);
+  }
+};
+
+if (typeof globalThis === 'object' && globalThis) {
+  globalThis.ComputeBackendFactory = ComputeBackendFactory;
+}

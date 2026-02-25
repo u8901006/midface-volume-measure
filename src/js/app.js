@@ -5,6 +5,7 @@ const App = {
   baseline: null,
   lastVoiceHint: null,
   weightChart: null,
+  computeBackend: null,
   isCapturing: false,
   CAPTURE_SAMPLE_COUNT: 3,
   CAPTURE_SAMPLE_INTERVAL_MS: 120,
@@ -22,6 +23,7 @@ const App = {
     
     try {
       await Storage.init();
+      await this.initComputeBackend();
       await Auth.init();
       await Sync.init();
       await FaceMeshModule.init();
@@ -314,6 +316,50 @@ const App = {
     this.updateAnalytics();
   },
 
+  async initComputeBackend() {
+    const root = typeof globalThis === 'object' && globalThis ? globalThis : {};
+    const configuredBackend = await this.getConfiguredComputeBackend();
+
+    if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.create === 'function') {
+      this.computeBackend = root.ComputeBackendFactory.create({ backend: configuredBackend });
+    } else if (typeof root.createComputeBackend === 'function') {
+      this.computeBackend = root.createComputeBackend({ backend: configuredBackend });
+    } else {
+      this.computeBackend = null;
+      return;
+    }
+
+    if (this.computeBackend && typeof this.computeBackend.init === 'function') {
+      await this.computeBackend.init();
+    }
+  },
+
+  async getConfiguredComputeBackend() {
+    const root = typeof globalThis === 'object' && globalThis ? globalThis : {};
+    const configuredByGlobal = root.APP_CONFIG?.computeBackend;
+
+    if (typeof configuredByGlobal === 'string' && configuredByGlobal.trim().length > 0) {
+      return configuredByGlobal;
+    }
+
+    if (Storage && typeof Storage.getSetting === 'function') {
+      const configuredByStorage = await Storage.getSetting('computeBackend');
+      if (typeof configuredByStorage === 'string' && configuredByStorage.trim().length > 0) {
+        return configuredByStorage;
+      }
+    }
+
+    return 'cpu';
+  },
+
+  async computeMetrics(landmarks, pose) {
+    if (this.computeBackend && typeof this.computeBackend.run === 'function') {
+      return this.computeBackend.run({ landmarks, pose });
+    }
+
+    return Metrics.calculateAllMetrics(landmarks, pose);
+  },
+
   async capture() {
     if (this.isCapturing) return;
     if (!FaceMeshModule.isPoseGood()) return;
@@ -385,7 +431,7 @@ const App = {
       if (FaceMeshModule.isPoseGood()) {
         const data = CameraModule.capture();
         const pose = data ? PoseEstimator.calculatePose(data.landmarks) : null;
-        const metrics = data ? Metrics.calculateAllMetrics(data.landmarks, pose) : null;
+        const metrics = data ? await this.computeMetrics(data.landmarks, pose) : null;
 
         if (data && pose?.isGoodPosition && this.isMetricsSnapshotValid(metrics)) {
           samples.push({
