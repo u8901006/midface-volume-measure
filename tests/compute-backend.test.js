@@ -3,14 +3,20 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-function loadCreateComputeBackend() {
+function loadCreateComputeBackend(options = {}) {
+  const { includeWebGpuBackend = false, navigator = undefined } = options;
   const cpuBackendPath = path.join(__dirname, '..', 'src', 'js', 'compute', 'cpu-backend.js');
+  const webGpuBackendPath = path.join(__dirname, '..', 'src', 'js', 'compute', 'webgpu-backend.js');
   const backendPath = path.join(__dirname, '..', 'src', 'js', 'compute', 'backend.js');
   const cpuBackendCode = fs.readFileSync(cpuBackendPath, 'utf8');
+  const webGpuBackendCode = includeWebGpuBackend ? fs.readFileSync(webGpuBackendPath, 'utf8') : '';
   const code = fs.readFileSync(backendPath, 'utf8');
-  const context = { console, Promise };
+  const context = { console, Promise, navigator };
   vm.createContext(context);
   vm.runInContext(`${cpuBackendCode}\nthis.CpuBackend = CpuBackend;`, context);
+  if (includeWebGpuBackend) {
+    vm.runInContext(`${webGpuBackendCode}\nthis.WebGpuBackend = WebGpuBackend;`, context);
+  }
   vm.runInContext(`${code}\nthis.createComputeBackend = createComputeBackend;`, context);
   return context.createComputeBackend;
 }
@@ -51,12 +57,31 @@ run('createComputeBackend supports explicit cpu selection', () => {
   assert.strictEqual(backend.isAvailable(), true);
 });
 
-run('createComputeBackend throws for unsupported backend', () => {
+run('createComputeBackend throws for unavailable webgpu backend', () => {
   const createComputeBackend = loadCreateComputeBackend();
   assert.throws(
     () => createComputeBackend({ backend: 'webgpu' }),
-    /Unsupported compute backend/i
+    /WebGPU backend is not available/i
   );
+});
+
+run('createComputeBackend returns webgpu when available', () => {
+  const navigator = {
+    gpu: {
+      requestAdapter: async () => ({
+        requestDevice: async () => ({})
+      })
+    }
+  };
+  const createComputeBackend = loadCreateComputeBackend({ includeWebGpuBackend: true, navigator });
+  const backend = createComputeBackend({ backend: 'webgpu' });
+
+  assert.ok(backend && typeof backend === 'object');
+  assert.strictEqual(backend.name, 'webgpu');
+  assert.strictEqual(typeof backend.isAvailable, 'function');
+  assert.strictEqual(typeof backend.init, 'function');
+  assert.strictEqual(typeof backend.run, 'function');
+  assert.strictEqual(backend.isAvailable(), true);
 });
 
 run('createComputeBackend validates backend option type', () => {

@@ -1,5 +1,14 @@
 function getSupportedComputeBackends() {
-  return ['cpu'];
+  const supportedBackends = ['cpu'];
+
+  if (typeof WebGpuBackend === 'function') {
+    const webGpuBackend = new WebGpuBackend();
+    if (webGpuBackend.isAvailable()) {
+      supportedBackends.push('webgpu');
+    }
+  }
+
+  return supportedBackends;
 }
 
 function normalizeBackendSelection(options = {}) {
@@ -35,6 +44,22 @@ function assertBackendContract(backend, expectedName) {
 
 function createComputeBackend(options = {}) {
   const backendName = normalizeBackendSelection(options);
+
+  if (backendName === 'webgpu') {
+    if (typeof WebGpuBackend !== 'function') {
+      throw new Error('WebGPU backend is not available: load js/compute/webgpu-backend.js before js/compute/backend.js.');
+    }
+
+    const backend = new WebGpuBackend();
+    assertBackendContract(backend, backendName);
+
+    if (!backend.isAvailable()) {
+      throw new Error('WebGPU backend is not available in this browser or device.');
+    }
+
+    return backend;
+  }
+
   const supportedBackends = getSupportedComputeBackends();
 
   if (!supportedBackends.includes(backendName)) {
