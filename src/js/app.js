@@ -6,6 +6,8 @@ const App = {
   lastVoiceHint: null,
   weightChart: null,
   computeBackend: null,
+  computeFallbackCount: 0,
+  lastComputeFallbackReason: null,
   isCapturing: false,
   CAPTURE_SAMPLE_COUNT: 3,
   CAPTURE_SAMPLE_INTERVAL_MS: 120,
@@ -24,6 +26,7 @@ const App = {
     this.initLanguage();
     this.initVoiceUI();
     I18n.updateAllText();
+    this.updateComputeStatsUI();
     
     try {
       await Storage.init();
@@ -133,8 +136,46 @@ const App = {
       closeReportModal: document.getElementById('closeReportModal'),
       reportContent: document.getElementById('reportContent'),
       printReportBtn: document.getElementById('printReportBtn'),
-      downloadPDFBtn: document.getElementById('downloadPDFBtn')
+      downloadPDFBtn: document.getElementById('downloadPDFBtn'),
+      computeBackendValue: document.getElementById('computeBackendValue'),
+      computeFallbackCountValue: document.getElementById('computeFallbackCountValue')
     };
+  },
+
+  getCurrentComputeBackendLabel() {
+    const backendName = this.computeBackend && typeof this.computeBackend.name === 'string'
+      ? this.computeBackend.name
+      : '';
+
+    return backendName || 'none';
+  },
+
+  getComputeStats() {
+    const fallbackCount = Number.isFinite(this.computeFallbackCount) ? this.computeFallbackCount : 0;
+
+    return {
+      backend: this.getCurrentComputeBackendLabel(),
+      fallbackCount,
+      lastFallbackReason: this.lastComputeFallbackReason || null
+    };
+  },
+
+  updateComputeStatsUI() {
+    const stats = this.getComputeStats();
+
+    if (this.elements.computeBackendValue) {
+      this.elements.computeBackendValue.textContent = stats.backend;
+    }
+
+    if (this.elements.computeFallbackCountValue) {
+      this.elements.computeFallbackCountValue.textContent = String(stats.fallbackCount);
+    }
+  },
+
+  recordComputeFallback(reason) {
+    this.computeFallbackCount = (this.computeFallbackCount || 0) + 1;
+    this.lastComputeFallbackReason = reason || 'runtime';
+    this.updateComputeStatsUI();
   },
 
   initLanguage() {
@@ -325,12 +366,15 @@ const App = {
 
     try {
       this.computeBackend = await this.createAndInitComputeBackend(configuredBackend);
+      this.updateComputeStatsUI();
     } catch (error) {
       if (configuredBackend !== 'webgpu') {
         throw error;
       }
 
       this.computeBackend = await this.createAndInitComputeBackend('cpu');
+      this.recordComputeFallback('init');
+      this.updateComputeStatsUI();
     }
   },
 
@@ -361,12 +405,20 @@ const App = {
   },
 
   async fallbackComputeBackendToCpu() {
+    const previousBackendName = this.getCurrentComputeBackendLabel();
     const cpuBackend = await this.createAndInitComputeBackend('cpu');
     if (!cpuBackend) {
       throw new Error('CPU backend is unavailable for runtime fallback.');
     }
 
     this.computeBackend = cpuBackend;
+
+    if (previousBackendName !== 'cpu') {
+      this.recordComputeFallback('runtime');
+    } else {
+      this.updateComputeStatsUI();
+    }
+
     return this.computeBackend;
   },
 
