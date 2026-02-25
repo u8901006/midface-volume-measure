@@ -469,7 +469,7 @@ const App = {
     if (this.computeBackend && typeof this.computeBackend.run === 'function') {
       try {
         const backendMetrics = await this.computeBackend.run({ landmarks, pose });
-        return this.runMetricShadowComparisonGuard(landmarks, pose, backendMetrics);
+        return await this.runMetricShadowComparisonGuard(landmarks, pose, backendMetrics);
       } catch (error) {
         const currentBackendName = this.computeBackend?.name;
         if (currentBackendName === 'cpu') {
