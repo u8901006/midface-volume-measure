@@ -40,6 +40,50 @@ npm start
 - Modern browser with camera access
 - HTTPS or localhost (required for camera API)
 
+## Compute Backend (Progressive Acceleration)
+
+- Default compute backend is `cpu`; optional acceleration uses `webgpu` when configured.
+- Progressive fallback behavior:
+  - Init phase: if `webgpu` is unavailable or init fails, app automatically falls back to `cpu`.
+  - Runtime phase: if `webgpu` errors, app retries on `cpu`; if both fail, error keeps original + fallback context.
+  - Guard phase: periodic CPU shadow compare can demote `webgpu` to `cpu` when drift exceeds tolerance.
+- Observability indicators are surfaced in UI and runtime stats:
+  - Active backend (`computeBackendValue`)
+  - Fallback count (`computeFallbackCountValue`)
+  - Programmatic stats via `App.getComputeStats()` including `lastFallbackReason`.
+- Compatibility baseline is metrics version `v3` (`METRICS_VERSION = 3`), persisted as `metrics.version` for local/cloud sync.
+
+## Current Completed Plan and Changes
+
+### Completed Plan Order
+1. Plan 2: tighten pose tolerance to reduce capture error.
+2. Plan 3: 3-sample averaging to reduce random jitter.
+3. Plan 1: inverse pose correction before metric calculation.
+4. Plan 4: progressive compute backend with WebGPU feasibility path.
+
+### Completed Changes
+- Plan 2 completed
+  - Pose tolerance is now `+-5deg` for `yaw/pitch/roll`.
+- Plan 3 completed
+  - Capture uses 3 valid samples and averages landmarks/pose/metrics.
+- Plan 1 completed
+  - Metrics are computed after inverse pose correction.
+- Plan 4 completed (progressive acceleration)
+  - Added compute backend abstraction (`cpu` + `webgpu` detection/init path).
+  - Init-time and runtime fallback to CPU are implemented.
+  - Added shadow comparison guard to demote WebGPU when drift exceeds tolerance.
+  - Added runtime observability (`App.getComputeStats()`, backend label, fallback count).
+  - Bumped compatibility to metrics version `v3` and preserved sync propagation.
+  - Added backend-focused test suite via `npm run test:compute-backends`.
+
+### Backend Test Commands
+
+```bash
+npm run test:compute-backends
+npm run test:pose-correction
+npm run test:predeploy-check
+```
+
 ## Screens
 
 ### Capture

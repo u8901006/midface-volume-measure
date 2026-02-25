@@ -43,6 +43,16 @@
         <button id="navDashboard" class="nav-btn flex-1 py-1.5 rounded bg-gray-700 text-sm" data-i18n="dashboard">Dashboard</button>
         <button id="navAnalytics" class="nav-btn flex-1 py-1.5 rounded bg-gray-700 text-sm" data-i18n="analytics">Analytics</button>
       </div>
+      <div class="mt-2 flex items-center gap-4 text-xs text-gray-400">
+        <span>
+          <span data-i18n="computeBackendLabel">Backend</span>:
+          <span id="computeBackendValue" class="font-mono text-gray-200">none</span>
+        </span>
+        <span>
+          <span data-i18n="fallbackCountLabel">Fallbacks</span>:
+          <span id="computeFallbackCountValue" class="font-mono text-gray-200">0</span>
+        </span>
+      </div>
     </header>
 
     <!-- Capture Screen -->
@@ -474,6 +484,10 @@
   <script src="js/speech.js"></script>
   <script src="js/storage.js"></script>
   <script src="js/metrics.js"></script>
+  <script src="js/compute/compare.js"></script>
+  <script src="js/compute/cpu-backend.js"></script>
+  <script src="js/compute/webgpu-backend.js"></script>
+  <script src="js/compute/backend.js"></script>
   <script src="js/poseEstimator.js"></script>
   <script src="js/faceMesh.js"></script>
   <script src="js/camera.js"></script>

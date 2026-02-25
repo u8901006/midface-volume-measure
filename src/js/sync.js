@@ -58,12 +58,16 @@ const Sync = {
       );
 
       for (const local of localMeasurements) {
+        const localMetricsVersion = Number.isFinite(local.metricsVersion)
+          ? local.metricsVersion
+          : local.metrics?.version;
+
         if (!cloudTimestamps.has(local.timestamp)) {
           await SupabaseClient.saveMeasurement({
             timestamp: local.timestamp,
             metrics: local.metrics,
             pose: local.pose,
-            metricsVersion: local.metricsVersion || local.metrics?.version,
+            metricsVersion: localMetricsVersion,
             isBaseline: localBaseline?.id === local.id
           });
         }
@@ -75,11 +79,25 @@ const Sync = {
 
       for (const cloud of cloudMeasurements) {
         if (!localTimestamps.has(new Date(cloud.timestamp).getTime())) {
+          const cloudMetricsVersion = Number.isFinite(cloud.metricsVersion)
+            ? cloud.metricsVersion
+            : Number.isFinite(cloud.metrics_version)
+              ? cloud.metrics_version
+              : cloud.metrics?.version;
+
+          const cloudMetrics = {
+            ...(cloud.metrics || {})
+          };
+
+          if (!Number.isFinite(cloudMetrics.version) && Number.isFinite(cloudMetricsVersion)) {
+            cloudMetrics.version = cloudMetricsVersion;
+          }
+
           const cloudData = {
             timestamp: new Date(cloud.timestamp).getTime(),
-            metrics: cloud.metrics,
+            metrics: cloudMetrics,
             pose: cloud.pose,
-            metricsVersion: cloud.metrics?.version,
+            metricsVersion: cloudMetricsVersion,
             imageData: null
           };
 

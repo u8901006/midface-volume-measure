@@ -5,11 +5,18 @@ const App = {
   baseline: null,
   lastVoiceHint: null,
   weightChart: null,
+  computeBackend: null,
+  computeFallbackCount: 0,
+  lastComputeFallbackReason: null,
   isCapturing: false,
   CAPTURE_SAMPLE_COUNT: 3,
   CAPTURE_SAMPLE_INTERVAL_MS: 120,
   CAPTURE_MAX_ATTEMPTS: 8,
-  METRICS_VERSION: 2,
+  METRICS_VERSION: 3,
+  METRIC_SHADOW_COMPARE_INTERVAL: 20,
+  METRIC_SHADOW_ABSOLUTE_TOLERANCE: 0.05,
+  METRIC_SHADOW_RELATIVE_TOLERANCE: 0.03,
+  metricComputeCount: 0,
 
   async init() {
     I18n.init();
@@ -19,9 +26,11 @@ const App = {
     this.initLanguage();
     this.initVoiceUI();
     I18n.updateAllText();
+    this.updateComputeStatsUI();
     
     try {
       await Storage.init();
+      await this.initComputeBackend();
       await Auth.init();
       await Sync.init();
       await FaceMeshModule.init();
@@ -127,8 +136,46 @@ const App = {
       closeReportModal: document.getElementById('closeReportModal'),
       reportContent: document.getElementById('reportContent'),
       printReportBtn: document.getElementById('printReportBtn'),
-      downloadPDFBtn: document.getElementById('downloadPDFBtn')
+      downloadPDFBtn: document.getElementById('downloadPDFBtn'),
+      computeBackendValue: document.getElementById('computeBackendValue'),
+      computeFallbackCountValue: document.getElementById('computeFallbackCountValue')
     };
+  },
+
+  getCurrentComputeBackendLabel() {
+    const backendName = this.computeBackend && typeof this.computeBackend.name === 'string'
+      ? this.computeBackend.name
+      : '';
+
+    return backendName || 'none';
+  },
+
+  getComputeStats() {
+    const fallbackCount = Number.isFinite(this.computeFallbackCount) ? this.computeFallbackCount : 0;
+
+    return {
+      backend: this.getCurrentComputeBackendLabel(),
+      fallbackCount,
+      lastFallbackReason: this.lastComputeFallbackReason || null
+    };
+  },
+
+  updateComputeStatsUI() {
+    const stats = this.getComputeStats();
+
+    if (this.elements.computeBackendValue) {
+      this.elements.computeBackendValue.textContent = stats.backend;
+    }
+
+    if (this.elements.computeFallbackCountValue) {
+      this.elements.computeFallbackCountValue.textContent = String(stats.fallbackCount);
+    }
+  },
+
+  recordComputeFallback(reason) {
+    this.computeFallbackCount = (this.computeFallbackCount || 0) + 1;
+    this.lastComputeFallbackReason = reason || 'runtime';
+    this.updateComputeStatsUI();
   },
 
   initLanguage() {
@@ -314,6 +361,204 @@ const App = {
     this.updateAnalytics();
   },
 
+  async initComputeBackend() {
+    const configuredBackend = await this.getConfiguredComputeBackend();
+    const requestedBackend = typeof configuredBackend === 'string'
+      ? configuredBackend.trim().toLowerCase()
+      : '';
+
+    try {
+      this.computeBackend = await this.createAndInitComputeBackend(configuredBackend);
+      const actualBackend = this.getCurrentComputeBackendLabel();
+
+      if (requestedBackend && requestedBackend !== 'cpu' && actualBackend === 'cpu') {
+        this.recordComputeFallback('init');
+      } else {
+        this.updateComputeStatsUI();
+      }
+    } catch (error) {
+      if (requestedBackend !== 'webgpu') {
+        throw error;
+      }
+
+      this.computeBackend = await this.createAndInitComputeBackend('cpu');
+      this.recordComputeFallback('init');
+      this.updateComputeStatsUI();
+    }
+  },
+
+  async createAndInitComputeBackend(backendName) {
+    const root = typeof globalThis === 'object' && globalThis ? globalThis : {};
+    const backendLabel = backendName || 'unknown';
+    let backend = null;
+    let initHandledByFactory = false;
+
+    if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.createWithInit === 'function') {
+      backend = await root.ComputeBackendFactory.createWithInit({ backend: backendName });
+      initHandledByFactory = true;
+    } else if (root.ComputeBackendFactory && typeof root.ComputeBackendFactory.create === 'function') {
+      backend = root.ComputeBackendFactory.create({ backend: backendName });
+    } else if (typeof root.createComputeBackend === 'function') {
+      backend = root.createComputeBackend({ backend: backendName });
+    }
+
+    if (!backend) {
+      throw new Error(`${backendLabel} backend is unavailable.`);
+    }
+
+    if (typeof backend.isAvailable === 'function') {
+      const isAvailable = await backend.isAvailable();
+      if (isAvailable === false) {
+        throw new Error(`${backendLabel} backend is unavailable.`);
+      }
+    }
+
+    if (!initHandledByFactory && typeof backend.init === 'function') {
+      const initResult = await backend.init();
+      if (initResult === null || initResult === false) {
+        throw new Error(`${backendLabel} backend init returned unavailable state.`);
+      }
+    }
+
+    return backend;
+  },
+
+  async fallbackComputeBackendToCpu() {
+    const previousBackendName = this.getCurrentComputeBackendLabel();
+    const cpuBackend = await this.createAndInitComputeBackend('cpu');
+    if (!cpuBackend) {
+      throw new Error('CPU backend is unavailable for runtime fallback.');
+    }
+
+    this.computeBackend = cpuBackend;
+
+    if (previousBackendName !== 'cpu') {
+      this.recordComputeFallback('runtime');
+    } else {
+      this.updateComputeStatsUI();
+    }
+
+    return this.computeBackend;
+  },
+
+  shouldRunMetricShadowComparison(currentBackendName) {
+    if (currentBackendName !== 'webgpu') {
+      return false;
+    }
+
+    const interval = Number.isFinite(this.METRIC_SHADOW_COMPARE_INTERVAL)
+      ? Math.max(1, Math.floor(this.METRIC_SHADOW_COMPARE_INTERVAL))
+      : 20;
+
+    this.metricComputeCount = (this.metricComputeCount || 0) + 1;
+    return this.metricComputeCount % interval === 0;
+  },
+
+  getMetricShadowComparator() {
+    const root = typeof globalThis === 'object' && globalThis ? globalThis : {};
+    const comparator = root.MetricShadowCompare;
+
+    if (comparator && typeof comparator.withinTolerance === 'function') {
+      return comparator;
+    }
+
+    return null;
+  },
+
+  createRuntimeFallbackError(originalError, fallbackError, backendName) {
+    const originalMessage = originalError && originalError.message ? originalError.message : String(originalError);
+    const fallbackMessage = fallbackError && fallbackError.message ? fallbackError.message : String(fallbackError);
+    const message = `Runtime backend ${backendName || 'unknown'} failed: ${originalMessage}. CPU fallback also failed: ${fallbackMessage}`;
+
+    let wrappedError;
+    try {
+      wrappedError = new Error(message, { cause: originalError });
+    } catch (error) {
+      wrappedError = new Error(message);
+      wrappedError.cause = originalError;
+    }
+
+    wrappedError.originalError = originalError;
+    wrappedError.fallbackError = fallbackError;
+    return wrappedError;
+  },
+
+  async runMetricShadowComparisonGuard(landmarks, pose, backendMetrics) {
+    const currentBackendName = this.computeBackend?.name;
+    if (!this.shouldRunMetricShadowComparison(currentBackendName)) {
+      return backendMetrics;
+    }
+
+    const root = typeof globalThis === 'object' && globalThis ? globalThis : {};
+    const metricsModule = root.Metrics;
+
+    if (!metricsModule || typeof metricsModule.calculateAllMetrics !== 'function') {
+      return backendMetrics;
+    }
+
+    const comparator = this.getMetricShadowComparator();
+    if (!comparator) {
+      return backendMetrics;
+    }
+
+    const cpuMetrics = metricsModule.calculateAllMetrics(landmarks, pose);
+    const withinTolerance = comparator.withinTolerance(cpuMetrics, backendMetrics, {
+      absoluteTolerance: this.METRIC_SHADOW_ABSOLUTE_TOLERANCE,
+      relativeTolerance: this.METRIC_SHADOW_RELATIVE_TOLERANCE
+    });
+
+    if (withinTolerance) {
+      return backendMetrics;
+    }
+
+    await this.fallbackComputeBackendToCpu();
+    return {
+      ...cpuMetrics,
+      backend: 'cpu'
+    };
+  },
+
+  async getConfiguredComputeBackend() {
+    const root = typeof globalThis === 'object' && globalThis ? globalThis : {};
+    const configuredByGlobal = root.APP_CONFIG?.computeBackend;
+
+    if (typeof configuredByGlobal === 'string' && configuredByGlobal.trim().length > 0) {
+      return configuredByGlobal;
+    }
+
+    if (Storage && typeof Storage.getSetting === 'function') {
+      const configuredByStorage = await Storage.getSetting('computeBackend');
+      if (typeof configuredByStorage === 'string' && configuredByStorage.trim().length > 0) {
+        return configuredByStorage;
+      }
+    }
+
+    return 'cpu';
+  },
+
+  async computeMetrics(landmarks, pose) {
+    if (this.computeBackend && typeof this.computeBackend.run === 'function') {
+      try {
+        const backendMetrics = await this.computeBackend.run({ landmarks, pose });
+        return await this.runMetricShadowComparisonGuard(landmarks, pose, backendMetrics);
+      } catch (error) {
+        const currentBackendName = this.computeBackend?.name;
+        if (currentBackendName === 'cpu') {
+          throw error;
+        }
+
+        try {
+          await this.fallbackComputeBackendToCpu();
+          return await this.computeBackend.run({ landmarks, pose });
+        } catch (fallbackError) {
+          throw this.createRuntimeFallbackError(error, fallbackError, currentBackendName);
+        }
+      }
+    }
+
+    return Metrics.calculateAllMetrics(landmarks, pose);
+  },
+
   async capture() {
     if (this.isCapturing) return;
     if (!FaceMeshModule.isPoseGood()) return;
@@ -385,7 +630,7 @@ const App = {
       if (FaceMeshModule.isPoseGood()) {
         const data = CameraModule.capture();
         const pose = data ? PoseEstimator.calculatePose(data.landmarks) : null;
-        const metrics = data ? Metrics.calculateAllMetrics(data.landmarks, pose) : null;
+        const metrics = data ? await this.computeMetrics(data.landmarks, pose) : null;
 
         if (data && pose?.isGoodPosition && this.isMetricsSnapshotValid(metrics)) {
           samples.push({
