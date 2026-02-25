@@ -74,6 +74,33 @@ async function main() {
     assert.strictEqual(stats.lastFallbackReason, 'init');
   });
 
+  await run('App.initComputeBackend counts factory internal init fallback from webgpu to cpu', async () => {
+    const requestedBackends = [];
+    const context = loadApp({
+      Storage: {
+        getSetting: async () => 'webgpu'
+      },
+      ComputeBackendFactory: {
+        createWithInit: async ({ backend } = {}) => {
+          requestedBackends.push(backend);
+          return {
+            name: 'cpu',
+            isAvailable: async () => true,
+            run: async () => ({ overallIndex: 1, backend: 'cpu' })
+          };
+        }
+      }
+    });
+
+    await context.App.initComputeBackend();
+    const stats = context.App.getComputeStats();
+
+    assert.deepStrictEqual(requestedBackends, ['webgpu']);
+    assert.strictEqual(stats.backend, 'cpu');
+    assert.strictEqual(stats.fallbackCount, 1);
+    assert.strictEqual(stats.lastFallbackReason, 'init');
+  });
+
   await run('App.initComputeBackend treats unavailable webgpu init as fallback event', async () => {
     const requestedBackends = [];
     const context = loadApp({

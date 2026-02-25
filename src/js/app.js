@@ -363,10 +363,19 @@ const App = {
 
   async initComputeBackend() {
     const configuredBackend = await this.getConfiguredComputeBackend();
+    const requestedBackend = typeof configuredBackend === 'string'
+      ? configuredBackend.trim().toLowerCase()
+      : '';
 
     try {
       this.computeBackend = await this.createAndInitComputeBackend(configuredBackend);
-      this.updateComputeStatsUI();
+      const actualBackend = this.getCurrentComputeBackendLabel();
+
+      if (requestedBackend && requestedBackend !== 'cpu' && actualBackend === 'cpu') {
+        this.recordComputeFallback('init');
+      } else {
+        this.updateComputeStatsUI();
+      }
     } catch (error) {
       if (configuredBackend !== 'webgpu') {
         throw error;
