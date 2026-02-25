@@ -11,6 +11,10 @@ const App = {
   CAPTURE_SAMPLE_INTERVAL_MS: 120,
   CAPTURE_MAX_ATTEMPTS: 8,
   METRICS_VERSION: 2,
+  METRIC_SHADOW_COMPARE_INTERVAL: 20,
+  METRIC_SHADOW_ABSOLUTE_TOLERANCE: 0.05,
+  METRIC_SHADOW_RELATIVE_TOLERANCE: 0.03,
+  metricComputeCount: 0,
 
   async init() {
     I18n.init();
@@ -366,6 +370,83 @@ const App = {
     return this.computeBackend;
   },
 
+  shouldRunMetricShadowComparison(currentBackendName) {
+    if (currentBackendName !== 'webgpu') {
+      return false;
+    }
+
+    const interval = Number.isFinite(this.METRIC_SHADOW_COMPARE_INTERVAL)
+      ? Math.max(1, Math.floor(this.METRIC_SHADOW_COMPARE_INTERVAL))
+      : 20;
+
+    this.metricComputeCount = (this.metricComputeCount || 0) + 1;
+    return this.metricComputeCount % interval === 0;
+  },
+
+  getMetricShadowComparator() {
+    const root = typeof globalThis === 'object' && globalThis ? globalThis : {};
+    const comparator = root.MetricShadowCompare;
+
+    if (comparator && typeof comparator.withinTolerance === 'function') {
+      return comparator;
+    }
+
+    return null;
+  },
+
+  createRuntimeFallbackError(originalError, fallbackError, backendName) {
+    const originalMessage = originalError && originalError.message ? originalError.message : String(originalError);
+    const fallbackMessage = fallbackError && fallbackError.message ? fallbackError.message : String(fallbackError);
+    const message = `Runtime backend ${backendName || 'unknown'} failed: ${originalMessage}. CPU fallback also failed: ${fallbackMessage}`;
+
+    let wrappedError;
+    try {
+      wrappedError = new Error(message, { cause: originalError });
+    } catch (error) {
+      wrappedError = new Error(message);
+      wrappedError.cause = originalError;
+    }
+
+    wrappedError.originalError = originalError;
+    wrappedError.fallbackError = fallbackError;
+    return wrappedError;
+  },
+
+  async runMetricShadowComparisonGuard(landmarks, pose, backendMetrics) {
+    const currentBackendName = this.computeBackend?.name;
+    if (!this.shouldRunMetricShadowComparison(currentBackendName)) {
+      return backendMetrics;
+    }
+
+    const root = typeof globalThis === 'object' && globalThis ? globalThis : {};
+    const metricsModule = root.Metrics;
+
+    if (!metricsModule || typeof metricsModule.calculateAllMetrics !== 'function') {
+      return backendMetrics;
+    }
+
+    const comparator = this.getMetricShadowComparator();
+    if (!comparator) {
+      return backendMetrics;
+    }
+
+    const cpuMetrics = metricsModule.calculateAllMetrics(landmarks, pose);
+    const withinTolerance = comparator.withinTolerance(cpuMetrics, backendMetrics, {
+      absoluteTolerance: this.METRIC_SHADOW_ABSOLUTE_TOLERANCE,
+      relativeTolerance: this.METRIC_SHADOW_RELATIVE_TOLERANCE
+    });
+
+    if (withinTolerance) {
+      return backendMetrics;
+    }
+
+    await this.fallbackComputeBackendToCpu();
+    return {
+      ...cpuMetrics,
+      backend: 'cpu'
+    };
+  },
+
   async getConfiguredComputeBackend() {
     const root = typeof globalThis === 'object' && globalThis ? globalThis : {};
     const configuredByGlobal = root.APP_CONFIG?.computeBackend;
@@ -387,15 +468,20 @@ const App = {
   async computeMetrics(landmarks, pose) {
     if (this.computeBackend && typeof this.computeBackend.run === 'function') {
       try {
-        return await this.computeBackend.run({ landmarks, pose });
+        const backendMetrics = await this.computeBackend.run({ landmarks, pose });
+        return this.runMetricShadowComparisonGuard(landmarks, pose, backendMetrics);
       } catch (error) {
         const currentBackendName = this.computeBackend?.name;
         if (currentBackendName === 'cpu') {
           throw error;
         }
 
-        await this.fallbackComputeBackendToCpu();
-        return this.computeBackend.run({ landmarks, pose });
+        try {
+          await this.fallbackComputeBackendToCpu();
+          return await this.computeBackend.run({ landmarks, pose });
+        } catch (fallbackError) {
+          throw this.createRuntimeFallbackError(error, fallbackError, currentBackendName);
+        }
       }
     }
 
